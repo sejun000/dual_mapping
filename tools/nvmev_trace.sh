@@ -4,6 +4,8 @@
 #   tools/nvmev_trace.sh <policy-tag>     env: TRACE (required: spfresh kv_w1 ali1 ali2 ali3 ssd)
 #        TRACE_DIR (/mnt/nvme_mounted/dm_trace_sampled)  QD (32)  MAX_HOURS (5: replay stops there, marked truncated)
 #        REPLAY_CPU (92)  RESULTS (results/nvmevirt/trace_<TRACE>)
+#        PRECOND (1: sequential fill of the whole device first)  WARMUP (0.5: share of the trace's write pages
+#        replayed as unmeasured warm-up), passed to trace_replay; tools/gen_raw_trace.py traces set both.
 #        TEST_LOOP=/dev/loopN: testing only -- replay on that loop device instead of NVMeVirt; the hook then never
 #        touches nvmev and fakes the counter line from the loop device's /sys/block/<dev>/stat (WAF 1 by construction).
 # Input: <TRACE_DIR>/<TRACE>.csv (+ .json) from tools/trace_prep ... reads=1 order=touch sample=k/1000.
@@ -53,7 +55,7 @@ CAP=$(python3 -c "import json;print(json.load(open('$META'))['capacity_bytes'])"
   python3 -c "import json;d=json.load(open('$META'));print('trace:', {k:d[k] for k in ('sample','kept_regions','capacity_gib','write_gib','read_gib','writes','reads','turnovers')})"
 } | tee $OUT/info.txt
 rm -f $OUT/stats_*.txt $OUT/phases.txt
-sudo taskset -c $CPU $ROOT/tools/trace_replay --dev $DEV --trace $CSV --out $OUT --qd $QD $LOOPARGS \
+sudo taskset -c $CPU $ROOT/tools/trace_replay --dev $DEV --trace $CSV --out $OUT --qd $QD $LOOPARGS --precond ${PRECOND:-1} --warmup ${WARMUP:-0.5} \
      --max-seconds $((MAX_HOURS * 3600)) --hook "$ROOT/tools/nvmev_trace.sh --hook $OUT ${TEST_LOOP:+$TEST_LOOP}" 2>&1 | tee $OUT/replay.log
 sudo chown -R $(id -u):$(id -g) $OUT
 python3 - $OUT $TRACE $TAG $RES/SUMMARY.txt <<'PY'

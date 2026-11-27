@@ -1,0 +1,184 @@
+--- a/dm_ftl.c
++++ b/dm_ftl.c
+@@ -54,6 +54,18 @@
+ /* print the counter line on every NVMe Flush (legacy hook used by the raw-device scripts); 0 for fsync-heavy runs */
+ static bool dm_flush_dump = true;
+ module_param(dm_flush_dump, bool, 0644);
++/* (2026-11-27) backlog catch-up of the credit pacing (dm_bg_pace). 0 (default, all paper results): each host write also
++ * issues bg_n/1024 queued ops regardless of its size, so a whole fine-block reclaim queued at once adds tens of ops to
++ * every write until the backlog shrinks (bursty tail latency). H > 0: a write of n pages issues n*bg_n/H ops, which
++ * spreads the same backlog over H host pages. */
++static uint dm_bg_horizon;
++module_param(dm_bg_horizon, uint, 0444);
++/* (2026-11-27) 1: map (translation-page / FTP) I/O that a core flags DM_SRC_BG (done inside its GC or reclaim) is
++ * background work (queued and paced like GC copies) instead of serialized host-path I/O of the host write that triggered
++ * the GC. 0 (default, all paper results): host path. Counters are unchanged either way. */
++static bool dm_gcmap_bg;
++module_param(dm_gcmap_bg, bool, 0444);
++MODULE_PARM_DESC(dm_bg_horizon, "Background backlog catch-up horizon in host pages (0 = legacy bg_n/1024 per write)");
+ MODULE_PARM_DESC(dm_flush_dump, "Print the [dm flush] counter line on every NVMe Flush (default 1)");
+ static struct dm_ns *dm_cur;   /* the (single) namespace, for the sysfs dump trigger */
+ MODULE_PARM_DESC(dm_params, "FTL policy options, space-separated key=value (e.g. \"cache_bytes=6M\")");
+@@ -78,6 +90,7 @@
+ 	struct dm_bgop *bg; u32 bg_head, bg_n;
+ 	struct dm_pend *pend; u32 pend_n;   /* write-buffer space of requests whose pages sit in the core's sort batch */
+ 	u64 bg_in, bg_win_in, bg_win_pages, bg_forced; u32 bg_rate_x1024;   /* rate = bg ops per host page, x1024 */
++	u64 bg_frac;    /* dm_bg_horizon > 0: fractional catch-up ops carried to the next host write */
+ };
+ 
+ static struct ppa dm_ppn2ppa(struct dm_ns *d, u64 ppn, int *last_in_os)
+@@ -134,7 +147,13 @@
+ 		d->bg_rate_x1024 = (u32)min_t(u64, (d->bg_in - d->bg_win_in) * 1024 / d->bg_win_pages, 1u << 30);
+ 		d->bg_win_in = d->bg_in; d->bg_win_pages = 0;
+ 	}
+-	m = (n * d->bg_rate_x1024 * 5 / 4 + 1023) / 1024 + d->bg_n / 1024;
++	m = (n * d->bg_rate_x1024 * 5 / 4 + 1023) / 1024;
++	if (dm_bg_horizon) {
++		d->bg_frac += n * (u64)d->bg_n;
++		m += d->bg_frac / dm_bg_horizon;
++		d->bg_frac %= dm_bg_horizon;
++	} else
++		m += d->bg_n / 1024;
+ 	while (m-- && d->bg_n)
+ 		dm_bg_issue_head(d, stime);
+ }
+@@ -179,9 +198,12 @@
+ 	struct dm_ns *d = ctx;
+ 	struct ppa p;
+ 	int last = 1;
++	int bgsrc = (src & DM_SRC_BG) && dm_gcmap_bg;
+ 	/* host-path work: the host page itself, RMW of its IU, and synchronous map I/O; GC and fold (space
+ 	 * reclamation) are background like conv_ftl's GC (stime 0) */
+-	int host_path = d->in_host && (src == DM_P_HOST || src == DM_P_RMW || src == DM_P_MAP);
++	int host_path;
++	src &= ~DM_SRC_BG;
++	host_path = d->in_host && !bgsrc && (src == DM_P_HOST || src == DM_P_RMW || src == DM_P_MAP);
+ 	if (ppn == DM_NOPPN) {
+ 		/* translation pages are written out of place (the policy's directory records each new location), so
+ 		 * any 4 KiB map pages can share a oneshot page: buffer them and program once per pgs_per_oneshotpg */
+@@ -200,13 +222,15 @@
+ {
+ 	struct dm_ns *d = ctx;
+ 	struct ppa p;
++	int bgsrc = (src & DM_SRC_BG) && dm_gcmap_bg;
++	src &= ~DM_SRC_BG;
+ 	if (ppn == DM_NOPPN || src == DM_R_MAP || src == DM_R_OTHER) {
+ 		/* translation-page / misprediction (OOB) reads: the dependent data read cannot start before them */
+ 		u64 t;
+ 		dm_read_flush(d);
+ 		p = ppn == DM_NOPPN ? dm_map_ppa(d) : dm_ppn2ppa(d, ppn, NULL);
+-		t = dm_issue(d, NAND_READ, &p, d->spp->pgsz, d->in_host, false);
+-		if (d->in_host && t > d->stime)
++		t = dm_issue(d, NAND_READ, &p, d->spp->pgsz, d->in_host && !bgsrc, false);
++		if (d->in_host && !bgsrc && t > d->stime)
+ 			d->stime = t;
+ 		return;
+ 	}
+--- a/dm/ftl_comap.c
++++ b/dm/ftl_comap.c
+@@ -39,6 +39,7 @@
+ 
+ struct comap {
+ 	struct dm_geom g; struct dm_flash_ops fo; struct dm_stats *st;
++	int gcctx;   /* (2026-11-27) inside page GC / merges: map I/O -> DM_SRC_BG */
+ 	u64 L; u32 P, NB, NLB, T;
+ 	/* block side (FAST) */
+ 	u32 *dmap, *lmap, *p2l, *llb, *lnext;
+@@ -144,8 +145,8 @@
+ 	f->cmt_size--;
+ }
+ 
+-static void comap_map_read(struct comap *f) { f->st->read[DM_R_MAP]++; f->fo.read(f->fo.ctx, DM_NOPPN, DM_R_MAP); }
+-static void comap_map_prog(struct comap *f) { f->st->prog[DM_P_MAP]++; f->fo.prog(f->fo.ctx, DM_NOPPN, DM_P_MAP); }
++static void comap_map_read(struct comap *f) { f->st->read[DM_R_MAP]++; f->fo.read(f->fo.ctx, DM_NOPPN, DM_R_MAP | (f->gcctx ? DM_SRC_BG : 0)); }
++static void comap_map_prog(struct comap *f) { f->st->prog[DM_P_MAP]++; f->fo.prog(f->fo.ctx, DM_NOPPN, DM_P_MAP | (f->gcctx ? DM_SRC_BG : 0)); }
+ 
+ /* ftlsim cmt_evict_one: a dirty victim writes its translation page back and cleans its cached entries */
+ static void comap_evict_one(struct comap *f)
+@@ -252,7 +253,7 @@
+ 	return n;
+ }
+ 
+-static void comap_full_merge(struct comap *f, u32 lb)
++static void comap_full_merge_body(struct comap *f, u32 lb)
+ {
+ 	u32 nb, old;
+ 	f->n_full++;
+@@ -262,6 +263,10 @@
+ 	if (old != DM_NONE32) comap_erase(f, old);
+ 	f->dmap[lb] = nb;
+ }
++static void comap_full_merge(struct comap *f, u32 lb)
++{
++	f->gcctx++; comap_full_merge_body(f, lb); f->gcctx--;
++}
+ 
+ static void comap_switch_merge(struct comap *f, u32 b)
+ {
+@@ -279,7 +284,7 @@
+ 	f->dmap[lb] = b; f->btag[b] = COMAP_DATA; f->lkind[b] = COMAP_K_NONE; f->lnext[b] = 0; f->llb[b] = DM_NONE32;
+ }
+ 
+-static void comap_partial_merge(struct comap *f, u32 b)
++static void comap_partial_merge_body(struct comap *f, u32 b)
+ {
+ 	u32 lb = f->llb[b], off, P = f->P, from = f->lnext[b], n;
+ 	f->n_partial++;
+@@ -288,9 +293,13 @@
+ 	f->bvalid[b] += (s32)n; f->logpages += n; f->lnext[b] = P;
+ 	comap_switch_merge(f, b);
+ }
++static void comap_partial_merge(struct comap *f, u32 b)
++{
++	f->gcctx++; comap_partial_merge_body(f, b); f->gcctx--;
++}
+ 
+ /* full-merge every LB with live pages in b (offset scan order, = ftlsim), then erase b */
+-static void comap_merge_reclaim(struct comap *f, u32 b)
++static void comap_merge_reclaim_body(struct comap *f, u32 b)
+ {
+ 	u32 off, base = b * f->P, next = f->lnext[b];
+ 	f->n_merge_reclaim++;
+@@ -304,6 +313,10 @@
+ 	if (f->bvalid[b] != 0) dm_die("comap: merge_reclaim left valid=%d\n", f->bvalid[b]);
+ 	comap_erase(f, b);
+ }
++static void comap_merge_reclaim(struct comap *f, u32 b)
++{
++	f->gcctx++; comap_merge_reclaim_body(f, b); f->gcctx--;
++}
+ 
+ static void comap_seq_reclaim(struct comap *f, u32 b)
+ {
+@@ -368,7 +381,7 @@
+ 	comap_prog(f, np, DM_P_GC); f->n_demote++;
+ }
+ 
+-static void comap_page_gc(struct comap *f)
++static void comap_page_gc_body(struct comap *f)
+ {
+ 	s32 v = -1, bv = 0x7fffffff; u32 b, s, base;
+ 	for (b = 0; b < f->NB; b++)
+@@ -385,6 +398,10 @@
+ 	if (f->bvalid[v] != 0) dm_die("comap: page gc left valid=%d\n", f->bvalid[v]);
+ 	comap_erase(f, (u32)v); f->page_blocks--;
+ }
++static void comap_page_gc(struct comap *f)
++{
++	f->gcctx++; comap_page_gc_body(f); f->gcctx--;
++}
+ 
+ static u32 comap_pm_alloc(struct comap *f)
+ {
+--- a/dm/ftlcore.h
++++ b/dm/ftlcore.h
+@@ -14,6 +14,9 @@
+ 
+ enum dm_psrc { DM_P_HOST = 0, DM_P_GC, DM_P_RMW, DM_P_FOLD, DM_P_MAP, DM_P_OTHER, DM_P_N };   /* program sources */
+ enum dm_rsrc { DM_R_HOST = 0, DM_R_GC, DM_R_RMW, DM_R_FOLD, DM_R_MAP, DM_R_OTHER, DM_R_N };   /* read sources */
++/* (2026-11-27) OR-ed into the src of fo.read / fo.prog (never into the stats index) by a core for map I/O done inside its
++ * GC / reclaim; the glue then issues it as background work when dm_gcmap_bg=1 (default 0: host path as before) */
++#define DM_SRC_BG 0x100
+ 
+ struct dm_geom {
+ 	u64 L;          /* logical pages */

@@ -1,0 +1,134 @@
+--- a/dm_ftl.c
++++ b/dm_ftl.c
+@@ -54,6 +54,18 @@
+ /* print the counter line on every NVMe Flush (legacy hook used by the raw-device scripts); 0 for fsync-heavy runs */
+ static bool dm_flush_dump = true;
+ module_param(dm_flush_dump, bool, 0644);
++/* (2026-11-27) backlog catch-up of the credit pacing (dm_bg_pace). 0 (default, all paper results): each host write also
++ * issues bg_n/1024 queued ops regardless of its size, so a whole fine-block reclaim queued at once adds tens of ops to
++ * every write until the backlog shrinks (bursty tail latency). H > 0: a write of n pages issues n*bg_n/H ops, which
++ * spreads the same backlog over H host pages. */
++static uint dm_bg_horizon;
++module_param(dm_bg_horizon, uint, 0444);
++/* (2026-11-27) 1: map (translation-page / FTP) I/O that a core flags DM_SRC_BG (done inside its GC or reclaim) is
++ * background work (queued and paced like GC copies) instead of serialized host-path I/O of the host write that triggered
++ * the GC. 0 (default, all paper results): host path. Counters are unchanged either way. */
++static bool dm_gcmap_bg;
++module_param(dm_gcmap_bg, bool, 0444);
++MODULE_PARM_DESC(dm_bg_horizon, "Background backlog catch-up horizon in host pages (0 = legacy bg_n/1024 per write)");
+ MODULE_PARM_DESC(dm_flush_dump, "Print the [dm flush] counter line on every NVMe Flush (default 1)");
+ static struct dm_ns *dm_cur;   /* the (single) namespace, for the sysfs dump trigger */
+ MODULE_PARM_DESC(dm_params, "FTL policy options, space-separated key=value (e.g. \"cache_bytes=6M\")");
+@@ -78,6 +90,7 @@
+ 	struct dm_bgop *bg; u32 bg_head, bg_n;
+ 	struct dm_pend *pend; u32 pend_n;   /* write-buffer space of requests whose pages sit in the core's sort batch */
+ 	u64 bg_in, bg_win_in, bg_win_pages, bg_forced; u32 bg_rate_x1024;   /* rate = bg ops per host page, x1024 */
++	u64 bg_frac;    /* dm_bg_horizon > 0: fractional catch-up ops carried to the next host write */
+ };
+ 
+ static struct ppa dm_ppn2ppa(struct dm_ns *d, u64 ppn, int *last_in_os)
+@@ -134,7 +147,13 @@
+ 		d->bg_rate_x1024 = (u32)min_t(u64, (d->bg_in - d->bg_win_in) * 1024 / d->bg_win_pages, 1u << 30);
+ 		d->bg_win_in = d->bg_in; d->bg_win_pages = 0;
+ 	}
+-	m = (n * d->bg_rate_x1024 * 5 / 4 + 1023) / 1024 + d->bg_n / 1024;
++	m = (n * d->bg_rate_x1024 * 5 / 4 + 1023) / 1024;
++	if (dm_bg_horizon) {
++		d->bg_frac += n * (u64)d->bg_n;
++		m += d->bg_frac / dm_bg_horizon;
++		d->bg_frac %= dm_bg_horizon;
++	} else
++		m += d->bg_n / 1024;
+ 	while (m-- && d->bg_n)
+ 		dm_bg_issue_head(d, stime);
+ }
+@@ -179,9 +198,12 @@
+ 	struct dm_ns *d = ctx;
+ 	struct ppa p;
+ 	int last = 1;
++	int bgsrc = (src & DM_SRC_BG) && dm_gcmap_bg;
+ 	/* host-path work: the host page itself, RMW of its IU, and synchronous map I/O; GC and fold (space
+ 	 * reclamation) are background like conv_ftl's GC (stime 0) */
+-	int host_path = d->in_host && (src == DM_P_HOST || src == DM_P_RMW || src == DM_P_MAP);
++	int host_path;
++	src &= ~DM_SRC_BG;
++	host_path = d->in_host && !bgsrc && (src == DM_P_HOST || src == DM_P_RMW || src == DM_P_MAP);
+ 	if (ppn == DM_NOPPN) {
+ 		/* translation pages are written out of place (the policy's directory records each new location), so
+ 		 * any 4 KiB map pages can share a oneshot page: buffer them and program once per pgs_per_oneshotpg */
+@@ -200,13 +222,15 @@
+ {
+ 	struct dm_ns *d = ctx;
+ 	struct ppa p;
++	int bgsrc = (src & DM_SRC_BG) && dm_gcmap_bg;
++	src &= ~DM_SRC_BG;
+ 	if (ppn == DM_NOPPN || src == DM_R_MAP || src == DM_R_OTHER) {
+ 		/* translation-page / misprediction (OOB) reads: the dependent data read cannot start before them */
+ 		u64 t;
+ 		dm_read_flush(d);
+ 		p = ppn == DM_NOPPN ? dm_map_ppa(d) : dm_ppn2ppa(d, ppn, NULL);
+-		t = dm_issue(d, NAND_READ, &p, d->spp->pgsz, d->in_host, false);
+-		if (d->in_host && t > d->stime)
++		t = dm_issue(d, NAND_READ, &p, d->spp->pgsz, d->in_host && !bgsrc, false);
++		if (d->in_host && !bgsrc && t > d->stime)
+ 			d->stime = t;
+ 		return;
+ 	}
+--- a/dm/ftlcore.h
++++ b/dm/ftlcore.h
+@@ -14,6 +14,9 @@
+ 
+ enum dm_psrc { DM_P_HOST = 0, DM_P_GC, DM_P_RMW, DM_P_FOLD, DM_P_MAP, DM_P_OTHER, DM_P_N };   /* program sources */
+ enum dm_rsrc { DM_R_HOST = 0, DM_R_GC, DM_R_RMW, DM_R_FOLD, DM_R_MAP, DM_R_OTHER, DM_R_N };   /* read sources */
++/* (2026-11-27) OR-ed into the src of fo.read / fo.prog (never into the stats index) by a core for map I/O done inside its
++ * GC / reclaim; the glue then issues it as background work when dm_gcmap_bg=1 (default 0: host path as before) */
++#define DM_SRC_BG 0x100
+ 
+ struct dm_geom {
+ 	u64 L;          /* logical pages */
+--- a/dm/ftl_leaftl.c
++++ b/dm/ftl_leaftl.c
+@@ -51,7 +51,7 @@
+ struct leaftl {
+ 	struct dm_geom g; struct dm_flash_ops fo; struct dm_stats *st;
+ 	u32 *pmap, *p2l; s32 *bvalid; u8 *bused; s32 *freelist; u32 nfree;
+-	struct leaftl_frontier hf, gf; int in_gc;
++	struct leaftl_frontier hf, gf; int in_gc; int gcctx;   /* gcctx: GC incl. its relearn (map I/O -> DM_SRC_BG) */
+ 	/* learned table */
+ 	u64 nfr; struct leaftl_frame *fr; u8 *own;       /* own[lpn] = segment index in its frame, NOSEG = none (see leaftl_own) */
+ 	u32 lru_head, lru_tail, nres; s64 cached;         /* LRU of resident frames, head = MRU */
+@@ -219,7 +219,7 @@
+ 	if (f->lru_head != LEAFTL_NONE) f->fr[f->lru_head].prev = fno; else f->lru_tail = fno;
+ 	f->lru_head = fno;
+ }
+-static void leaftl_map_read(struct leaftl *f) { f->st->read[DM_R_MAP]++; f->fo.read(f->fo.ctx, DM_NOPPN, DM_R_MAP); }
++static void leaftl_map_read(struct leaftl *f) { f->st->read[DM_R_MAP]++; f->fo.read(f->fo.ctx, DM_NOPPN, DM_R_MAP | (f->gcctx ? DM_SRC_BG : 0)); }
+ 
+ /* lf_make_resident */
+ static void leaftl_make_resident(struct leaftl *f, u32 fno, int load)
+@@ -239,7 +239,7 @@
+ 		leaftl_lru_unlink(f, v); f->nres--;
+ 		if (x->fl & LEAFTL_F_DIRTY) {
+ 			if (x->fl & LEAFTL_F_PART) leaftl_map_read(f);
+-			f->st->prog[DM_P_MAP]++; f->fo.prog(f->fo.ctx, DM_NOPPN, DM_P_MAP);
++			f->st->prog[DM_P_MAP]++; f->fo.prog(f->fo.ctx, DM_NOPPN, DM_P_MAP | (f->gcctx ? DM_SRC_BG : 0));
+ 		}
+ 		x->fl &= ~(LEAFTL_F_RES | LEAFTL_F_DIRTY | LEAFTL_F_PART); f->cached -= x->mem;
+ 	}
+@@ -359,7 +359,7 @@
+ {
+ 	s32 b = leaftl_pick_victim(f); u32 s, base, n = 0, i, k = 0;
+ 	if (b < 0) dm_die("leaftl: no victim\n");
+-	f->in_gc = 1;
++	f->in_gc = 1; f->gcctx++;
+ 	base = (u32)b * f->g.P;
+ 	for (s = 0; s < f->g.P; s++) { u32 ppn = base + s, lpn = f->p2l[ppn]; if (lpn != LEAFTL_NONE && f->pmap[lpn] == ppn) f->glpn[n++] = lpn; }
+ 	if (f->gcsort) dm_sort(f->glpn, n, sizeof(u32), leaftl_cmp_u32);
+@@ -375,6 +375,7 @@
+ 	for (i = 0; i < n; i++) if (f->pmap[f->gpairs[i] >> 32] == (u32)f->gpairs[i]) f->gpairs[k++] = f->gpairs[i];
+ 	if (!f->gcsort) dm_sort(f->gpairs, k, sizeof(u64), leaftl_cmp_u64);
+ 	leaftl_insert(f, f->gpairs, (int)k);
++	f->gcctx--;
+ }
+ 
+ /* alloc_block (is_pg): GC while free <= T, with ftlsim's dead-block escape when a GC round frees no net block */

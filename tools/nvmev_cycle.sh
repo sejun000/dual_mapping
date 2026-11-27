@@ -7,7 +7,7 @@ TEST=$1; SUF=$2; shift 2
 MEM="memmap_start=256G memmap_size=${NVMEV_MEMMAP_SIZE:-96G} cpus=94,95"   # NVMEV_MEMMAP_SIZE: optional override (<= 96G reserved)
 load() {   # $1 folder, $2 params
     lsmod | grep -q '^nvmev ' && { sudo rmmod nvmev; sleep 2; }
-    sudo insmod ~/nvmevirt_$1/nvmev.ko $MEM ${2:+dm_params=$2} || return 1
+    sudo insmod ~/nvmevirt_$1/nvmev.ko $MEM ${NVMEV_EXTRA:-} ${2:+dm_params=$2} || return 1   # NVMEV_EXTRA: extra module params (e.g. dm_bg_horizon=16384)
     for i in $(seq 30); do lsblk -dn -o MODEL | grep -q CSL_Virt && return 0; sleep 1; done; return 1
 }
 for spec in "$@"; do

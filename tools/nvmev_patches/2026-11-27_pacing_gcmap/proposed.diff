@@ -1,0 +1,182 @@
+--- a/dm_ftl.c
++++ b/dm_ftl.c
+@@ -54,6 +54,22 @@
+ /* print the counter line on every NVMe Flush (legacy hook used by the raw-device scripts); 0 for fsync-heavy runs */
+ static bool dm_flush_dump = true;
+ module_param(dm_flush_dump, bool, 0644);
++/* (2026-11-27) backlog catch-up of the credit pacing (dm_bg_pace). 0 (default, all paper results): each host write also
++ * issues bg_n/1024 queued ops regardless of its size, so a whole fine-block reclaim queued at once adds tens of ops to
++ * every write until the backlog shrinks (bursty tail latency). H > 0: a write of n pages issues n*bg_n/H ops, which
++ * spreads the same backlog over H host pages. */
++static uint dm_bg_horizon;
++/* (2026-11-27) diagnostics: print a host write whose buffer space is held longer than dm_slow_us (its host-path flash
++ * work ends late), with the counter deltas of that request; at most 300 lines. 0 = off. Timing is unchanged. */
++static uint dm_slow_us;
++module_param(dm_slow_us, uint, 0444);
++module_param(dm_bg_horizon, uint, 0444);
++/* (2026-11-27) 1: map (translation-page / FTP) I/O that a core flags DM_SRC_BG (done inside its GC or reclaim) is
++ * background work (queued and paced like GC copies) instead of serialized host-path I/O of the host write that triggered
++ * the GC. 0 (default, all paper results): host path. Counters are unchanged either way. */
++static bool dm_gcmap_bg;
++module_param(dm_gcmap_bg, bool, 0444);
++MODULE_PARM_DESC(dm_bg_horizon, "Background backlog catch-up horizon in host pages (0 = legacy bg_n/1024 per write)");
+ MODULE_PARM_DESC(dm_flush_dump, "Print the [dm flush] counter line on every NVMe Flush (default 1)");
+ static struct dm_ns *dm_cur;   /* the (single) namespace, for the sysfs dump trigger */
+ MODULE_PARM_DESC(dm_params, "FTL policy options, space-separated key=value (e.g. \"cache_bytes=6M\")");
+@@ -81,6 +97,8 @@
+ 	struct dm_bgop *bg; u32 bg_head, bg_n;
+ 	struct dm_pend *pend; u32 pend_n;   /* write-buffer space of requests whose pages sit in the core's sort batch */
+ 	u64 bg_in, bg_win_in, bg_win_pages, bg_forced; u32 bg_rate_x1024;   /* rate = bg ops per host page, x1024 */
++	u64 bg_frac;    /* dm_bg_horizon > 0: fractional catch-up ops carried to the next host write */
++	u32 pace_last; u64 rq_mapwait; u32 slow_printed; u64 slow_hist[5];   /* dm_slow_us diagnostics */
+ };
+ 
+ static struct ppa dm_ppn2ppa(struct dm_ns *d, u64 ppn, int *last_in_os)
+@@ -137,9 +155,18 @@
+ 		d->bg_rate_x1024 = (u32)min_t(u64, (d->bg_in - d->bg_win_in) * 1024 / d->bg_win_pages, 1u << 30);
+ 		d->bg_win_in = d->bg_in; d->bg_win_pages = 0;
+ 	}
+-	m = (n * d->bg_rate_x1024 * 5 / 4 + 1023) / 1024 + d->bg_n / 1024;
+-	while (m-- && d->bg_n)
++	m = (n * d->bg_rate_x1024 * 5 / 4 + 1023) / 1024;
++	if (dm_bg_horizon) {
++		d->bg_frac += n * (u64)d->bg_n;
++		m += d->bg_frac / dm_bg_horizon;
++		d->bg_frac %= dm_bg_horizon;
++	} else
++		m += d->bg_n / 1024;
++	d->pace_last = 0;
++	while (m-- && d->bg_n) {
+ 		dm_bg_issue_head(d, stime);
++		d->pace_last++;
++	}
+ }
+ 
+ static u64 dm_issue(struct dm_ns *d, int cmd, struct ppa *p, u32 bytes, int host_path, bool pci)
+@@ -182,9 +209,12 @@
+ 	struct dm_ns *d = ctx;
+ 	struct ppa p;
+ 	int last = 1;
++	int bgsrc = (src & DM_SRC_BG) && dm_gcmap_bg;
+ 	/* host-path work: the host page itself, RMW of its IU, and synchronous map I/O; GC and fold (space
+ 	 * reclamation) are background like conv_ftl's GC (stime 0) */
+-	int host_path = d->in_host && (src == DM_P_HOST || src == DM_P_RMW || src == DM_P_MAP);
++	int host_path;
++	src &= ~DM_SRC_BG;
++	host_path = d->in_host && !bgsrc && (src == DM_P_HOST || src == DM_P_RMW || src == DM_P_MAP);
+ 	if (ppn == DM_NOPPN) {
+ 		/* translation pages are written out of place (the policy's directory records each new location), so
+ 		 * any 4 KiB map pages can share a oneshot page: buffer them and program once per pgs_per_oneshotpg */
+@@ -203,14 +233,18 @@
+ {
+ 	struct dm_ns *d = ctx;
+ 	struct ppa p;
++	int bgsrc = (src & DM_SRC_BG) && dm_gcmap_bg;
++	src &= ~DM_SRC_BG;
+ 	if (ppn == DM_NOPPN || src == DM_R_MAP || src == DM_R_OTHER) {
+ 		/* translation-page / misprediction (OOB) reads: the dependent data read cannot start before them */
+ 		u64 t;
+ 		dm_read_flush(d);
+ 		p = ppn == DM_NOPPN ? dm_map_ppa(d) : dm_ppn2ppa(d, ppn, NULL);
+-		t = dm_issue(d, NAND_READ, &p, d->spp->pgsz, d->in_host, false);
+-		if (d->in_host && t > d->stime)
++		t = dm_issue(d, NAND_READ, &p, d->spp->pgsz, d->in_host && !bgsrc, false);
++		if (d->in_host && !bgsrc && t > d->stime) {
++			d->rq_mapwait += t - d->stime;
+ 			d->stime = t;
++		}
+ 		return;
+ 	}
+ 	p = dm_ppn2ppa(d, ppn, NULL);
+@@ -338,6 +372,9 @@
+ 	dm_policy.destroy(d->core);
+ 	dm_wbuf_destroy(&d->wb);
+ 	NVMEV_INFO("dm_ftl: background ops %llu (forced %llu, left %u, rate %u/1024 per host page)\n", d->bg_in, d->bg_forced, d->bg_n, d->bg_rate_x1024);
++	if (dm_slow_us)
++		NVMEV_INFO("dm_ftl: write buffer hold histogram <1ms %llu <10ms %llu <50ms %llu <200ms %llu >=200ms %llu\n",
++			   d->slow_hist[0], d->slow_hist[1], d->slow_hist[2], d->slow_hist[3], d->slow_hist[4]);
+ 	vfree(d->bg);
+ 	vfree(d->pend);
+ 	ssd_remove(d->ssd);
+@@ -371,11 +408,31 @@
+ 		dm_bg_fill(d, req->nsecs_start);
+ 		dm_bg_pace(d, end_lpn - start_lpn + 1, xfer_done);
+ 	}
++	{ u64 x0 = xfer_done; struct dm_stats s0 = d->st; u64 bn0 = d->bg_n;
+ 	if (d->fcore_on && dm_fcore_avail(d) > xfer_done) xfer_done = dm_fcore_avail(d);
++	d->rq_mapwait = 0;
+ 	d->in_host = 1; d->stime = xfer_done; d->latest = xfer_done;
+ 	dm_wbuf_write(&d->wb, start_lpn, end_lpn - start_lpn + 1);
+ 	dm_read_flush(d);
+ 	d->in_host = 0;
++	if (dm_slow_us) {
++		u64 hold = d->latest - x0;
++		int b = hold < 1000000ull ? 0 : hold < 10000000ull ? 1 : hold < 50000000ull ? 2 : hold < 200000000ull ? 3 : 4;
++		d->slow_hist[b]++;
++		if (hold > (u64)dm_slow_us * 1000 && d->slow_printed < 300) {
++			d->slow_printed++;
++			NVMEV_INFO("[dm slow] lpn=%llu n=%llu hold_us=%llu fcore_us=%llu mapwait_us=%llu pace=%u bgq=%llu->%u "
++				   "prog(host %llu gc %llu rmw %llu fold %llu map %llu) read(gc %llu rmw %llu fold %llu map %llu) erases=%llu\n",
++				   start_lpn, end_lpn - start_lpn + 1, hold / 1000, (xfer_done - x0) / 1000, d->rq_mapwait / 1000,
++				   d->pace_last, bn0, d->bg_n,
++				   d->st.prog[DM_P_HOST] - s0.prog[DM_P_HOST], d->st.prog[DM_P_GC] - s0.prog[DM_P_GC],
++				   d->st.prog[DM_P_RMW] - s0.prog[DM_P_RMW], d->st.prog[DM_P_FOLD] - s0.prog[DM_P_FOLD],
++				   d->st.prog[DM_P_MAP] - s0.prog[DM_P_MAP], d->st.read[DM_R_GC] - s0.read[DM_R_GC],
++				   d->st.read[DM_R_RMW] - s0.read[DM_R_RMW], d->st.read[DM_R_FOLD] - s0.read[DM_R_FOLD],
++				   d->st.read[DM_R_MAP] - s0.read[DM_R_MAP], d->st.erases - s0.erases);
++		}
++	}
++	}
+ 
+ 	/* NVMeVirt's buffer is a timing model here: release this request's bytes when its flash work is done. Pages a core
+ 	 * stages outside the write buffer (LeaFTL's sort batch) keep their buffer space until the batch is programmed. */
+@@ -439,8 +496,15 @@
+ /* echo 1 > /sys/module/nvmev/parameters/dm_dump prints the counter line (tagged "flush" for script compatibility) */
+ static int dm_dump_set(const char *val, const struct kernel_param *kp)
+ {
+-	if (dm_cur)
++	if (dm_cur) {
+ 		dm_dump_stats(dm_cur, "flush");
++		if (dm_slow_us) {   /* per-phase slow-write histogram: printed and reset at every dump (trace phase boundaries) */
++			struct dm_ns *d = dm_cur;
++			NVMEV_INFO("[dm slowhist] <1ms %llu <10ms %llu <50ms %llu <200ms %llu >=200ms %llu printed %u\n", d->slow_hist[0],
++				   d->slow_hist[1], d->slow_hist[2], d->slow_hist[3], d->slow_hist[4], d->slow_printed);
++			memset(d->slow_hist, 0, sizeof d->slow_hist); d->slow_printed = 0;
++		}
++	}
+ 	return 0;
+ }
+ static const struct kernel_param_ops dm_dump_ops = { .set = dm_dump_set, .get = param_get_int };
+--- a/dm/ftlcore.h
++++ b/dm/ftlcore.h
+@@ -14,6 +14,9 @@
+ 
+ enum dm_psrc { DM_P_HOST = 0, DM_P_GC, DM_P_RMW, DM_P_FOLD, DM_P_MAP, DM_P_OTHER, DM_P_N };   /* program sources */
+ enum dm_rsrc { DM_R_HOST = 0, DM_R_GC, DM_R_RMW, DM_R_FOLD, DM_R_MAP, DM_R_OTHER, DM_R_N };   /* read sources */
++/* (2026-11-27) OR-ed into the src of fo.read / fo.prog (never into the stats index) by a core for map I/O done inside its
++ * GC / reclaim; the glue then issues it as background work when dm_gcmap_bg=1 (default 0: host path as before) */
++#define DM_SRC_BG 0x100
+ 
+ struct dm_geom {
+ 	u64 L;          /* logical pages */
+--- a/dm/ftl_proposed.c
++++ b/dm/ftl_proposed.c
+@@ -408,14 +408,16 @@
+ {
+ 	if (f->gc_batch && f->rd_ep[g] == f->batch_id) return;
+ 	if (g == f->ftp_buf) return;
+-	f->st->read[DM_R_MAP]++; f->fo.read(f->fo.ctx, DM_NOPPN, DM_R_MAP);
++	f->st->read[DM_R_MAP]++;
++	f->fo.read(f->fo.ctx, DM_NOPPN, DM_R_MAP | (f->gc_batch || f->in_fine_reclaim || f->in_cgc || f->in_shrink ? DM_SRC_BG : 0));
+ 	f->sp_rd[why]++; f->ftp_buf = g;
+ 	if (f->gc_batch) f->rd_ep[g] = f->batch_id;
+ }
+ /* ftlsim ftp_write: the FTP is rewritten out of place (new GTD entry); the new image stays in SRAM */
+ static void prop_ftp_write(struct prop *f, u64 g, int why)
+ {
+-	f->st->prog[DM_P_MAP]++; f->fo.prog(f->fo.ctx, DM_NOPPN, DM_P_MAP);
++	f->st->prog[DM_P_MAP]++;
++	f->fo.prog(f->fo.ctx, DM_NOPPN, DM_P_MAP | (f->gc_batch || f->in_fine_reclaim || f->in_cgc || f->in_shrink ? DM_SRC_BG : 0));
+ 	f->sp_wr[why]++; f->ftp_buf = g;
+ }
+ 

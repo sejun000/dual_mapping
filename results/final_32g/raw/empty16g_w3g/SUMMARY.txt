@@ -1,0 +1,8 @@
+# empty16g_w3g: NVMeVirt closed-loop QD32 replay, measured = second 50% of write pages; latency in us
+page4k    IOPS=  466242 (R        0 W  466242; R    0.0 W 1821.3 MiB/s) WAF= 1.000 mapR/pg=0.000 | read_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | write_us p50=67 p99=110 p99.9=128 p99.99=147 max=178 | 0.00h
+proposed  IOPS=   62524 (R        0 W   62524; R    0.0 W  244.2 MiB/s) WAF= 5.183 mapR/pg=0.329 | read_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | write_us p50=126 p99=3776 p99.9=20775 p99.99=271581 max=390106 | 0.00h
+dftl      IOPS=  191143 (R        0 W  191143; R    0.0 W  746.7 MiB/s) WAF= 1.010 mapR/pg=0.955 | read_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | write_us p50=165 p99=254 p99.9=490 p99.99=596 max=627 | 0.00h
+leaftl    IOPS=  141660 (R        0 W  141660; R    0.0 W  553.4 MiB/s) WAF= 1.018 mapR/pg=0.008 | read_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | write_us p50=168 p99=571 p99.9=616 p99.99=645 max=667 | 0.00h
+fast      IOPS=   41089 (R        0 W   41089; R    0.0 W  160.5 MiB/s) WAF=12.250 mapR/pg=0.000 | read_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | write_us p50=88 p99=8815 p99.9=129761 p99.99=197657 max=1987780 | 0.01h
+comap     IOPS=   40000 (R        0 W   40000; R    0.0 W  156.3 MiB/s) WAF=11.533 mapR/pg=0.659 | read_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | write_us p50=168 p99=5620 p99.9=132907 p99.99=227017 max=1810941 | 0.01h
+iurmw     IOPS=   57172 (R        0 W   57172; R    0.0 W  223.3 MiB/s) WAF= 7.996 mapR/pg=0.000 | read_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | write_us p50=559 p99=702 p99.9=748 p99.99=805 max=2876 | 0.00h

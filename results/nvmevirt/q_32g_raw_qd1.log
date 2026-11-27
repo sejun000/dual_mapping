@@ -1,0 +1,228 @@
+Fri Nov 27 03:56:37 AM UTC 2026 fr16g_w3g -> /home/sejun000/dual_mapping/results/final_32g/raw_qd1/fr16g_w3g : page4k_g32 (precond 0, warmup 0.8421052631578947)
+=== page4k params=''
+[1198859.516823] NVMeVirt: dm_ftl policy=page4k params="": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+device /dev/nvme3n1 (CSL_Virt_MN_01), 34369765376 B (32777 MiB); trace fr16g_w3g: /mnt/nvme_mounted/dm_trace_32g_raw/fr16g_w3g.csv, capacity 34359738368 B; QD1; max 5h
+[1198859.516823] NVMeVirt: dm_ftl policy=page4k params="": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+trace: {'sample': 'synthetic', 'kept_regions': 0, 'capacity_gib': 32.0, 'write_gib': 19.0, 'read_gib': 0.0, 'writes': 917504, 'reads': 0, 'turnovers': 0.594}
+trace_replay: device /dev/nvme3n1 model CSL_Virt_MN_01
+trace_replay: 917504 ops (917504 writes 19.0 GiB, 0 reads 0.0 GiB) loaded in 0.0s; device 32.01 GiB; write turnovers 0.59; warm-up ends after op 131071
+trace_replay: warm-up done after 131072 ops in 9.1s
+trace_replay: done in 19.4s (measured 10.2s: 77172 IOPS, reads 0 p99 0us, writes 786432 p99 14us)
+page4k    IOPS=   77172 (R        0 W   77172; R    0.0 W  301.5 MiB/s) WAF= 1.000 mapR/pg=0.000 | read_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | write_us p50=13 p99=14 p99.9=16 p99.99=19 max=520 | 0.01h
+[1198710.459223] NVMeVirt: [dm final] policy=fast L=8391056 NB=274 P=32768 submitted=8388608 host=8388608 prog=8388608 (host 8388608 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 8388872 gc 0 rmw 0 fold 0 map 0) host_read_pages=8389136 erases=0 map_miss=0 mem=1024
+[1198800.844666] NVMeVirt: [dm final] policy=comap L=8391056 NB=274 P=32768 submitted=8388608 host=8388608 prog=24413369 (host 8388608 gc 16020400 rmw 0 fold 0 map 4361 other 0) WAFx1000=2910 reads(host 8388872 gc 15597568 rmw 0 fold 0 map 243398) host_read_pages=8389136 erases=488 map_miss=8115864 mem=3297465
+[1198848.616980] NVMeVirt: [dm final] policy=iurmw L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8391056 (host 8391056 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 8388876 gc 0 rmw 0 fold 0 map 0) host_read_pages=8389144 erases=0 map_miss=0 mem=4195528
+[1198879.350235] NVMeVirt: [dm final] policy=page4k L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=4980677 (host 4980677 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=999 reads(host 135 gc 0 rmw 0 fold 0 map 0) host_read_pages=536 erases=0 map_miss=0 mem=33564224
+Fri Nov 27 03:56:58 AM UTC 2026 fr16g_w3g -> /home/sejun000/dual_mapping/results/final_32g/raw_qd1/fr16g_w3g : proposed_g32 (precond 0, warmup 0.8421052631578947)
+=== proposed params='U=16,fine_extra=0,fine_quota_ppm=40200,fine_full=1,fine_policy_cost_cold=1,gc_select_cost=1,cgc_vict_cb=1,coarse_class=0,adapt=2,uni_onefront=0,rec_block=1,fine_index_cuckoo2=1,map_budget_ppm=125747,onefront_fix=1,pool_cap=4,spill=2,spill_rp=1,spill_rp_clean=1'
+[1198880.320657] NVMeVirt: dm_ftl policy=proposed params="U=16,fine_extra=0,fine_quota_ppm=40200,fine_full=1,fine_policy_cost_cold=1,gc_select_cost=1,cgc_vict_cb=1,coarse_class=0,adapt=2,uni_onefront=0,rec_block=1,fine_index_cuckoo2=1,map_budget_ppm=125747,onefront_fix=1,pool_cap=4,spill=2,spill_rp=1,spill_rp_clean=1": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+device /dev/nvme3n1 (CSL_Virt_MN_01), 34369765376 B (32777 MiB); trace fr16g_w3g: /mnt/nvme_mounted/dm_trace_32g_raw/fr16g_w3g.csv, capacity 34359738368 B; QD1; max 5h
+[1198880.320657] NVMeVirt: dm_ftl policy=proposed params="U=16,fine_extra=0,fine_quota_ppm=40200,fine_full=1,fine_policy_cost_cold=1,gc_select_cost=1,cgc_vict_cb=1,coarse_class=0,adapt=2,uni_onefront=0,rec_block=1,fine_index_cuckoo2=1,map_budget_ppm=125747,onefront_fix=1,pool_cap=4,spill=2,spill_rp=1,spill_rp_clean=1": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+trace: {'sample': 'synthetic', 'kept_regions': 0, 'capacity_gib': 32.0, 'write_gib': 19.0, 'read_gib': 0.0, 'writes': 917504, 'reads': 0, 'turnovers': 0.594}
+trace_replay: device /dev/nvme3n1 model CSL_Virt_MN_01
+trace_replay: 917504 ops (917504 writes 19.0 GiB, 0 reads 0.0 GiB) loaded in 0.0s; device 32.01 GiB; write turnovers 0.59; warm-up ends after op 131071
+trace_replay: warm-up done after 131072 ops in 9.5s
+trace_replay: done in 28.5s (measured 19.0s: 41391 IOPS, reads 0 p99 0us, writes 786432 p99 60us)
+proposed  IOPS=   41391 (R        0 W   41391; R    0.0 W  161.7 MiB/s) WAF= 5.183 mapR/pg=0.329 | read_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | write_us p50=14 p99=60 p99.9=760 p99.99=5652 max=334654 | 0.01h
+[1198800.844666] NVMeVirt: [dm final] policy=comap L=8391056 NB=274 P=32768 submitted=8388608 host=8388608 prog=24413369 (host 8388608 gc 16020400 rmw 0 fold 0 map 4361 other 0) WAFx1000=2910 reads(host 8388872 gc 15597568 rmw 0 fold 0 map 243398) host_read_pages=8389136 erases=488 map_miss=8115864 mem=3297465
+[1198848.616980] NVMeVirt: [dm final] policy=iurmw L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8391056 (host 8391056 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 8388876 gc 0 rmw 0 fold 0 map 0) host_read_pages=8389144 erases=0 map_miss=0 mem=4195528
+[1198879.350235] NVMeVirt: [dm final] policy=page4k L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=4980677 (host 4980677 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=999 reads(host 135 gc 0 rmw 0 fold 0 map 0) host_read_pages=536 erases=0 map_miss=0 mem=33564224
+[1198909.316340] NVMeVirt: [dm final] policy=proposed L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=8270895 (host 4980677 gc 718889 rmw 182 fold 2475120 map 96027 other 0) WAFx1000=1660 reads(host 135 gc 718889 rmw 183 fold 2475120 map 258755) host_read_pages=536 erases=35 map_miss=0 mem=4220592
+Fri Nov 27 03:57:28 AM UTC 2026 fr16g_w3g -> /home/sejun000/dual_mapping/results/final_32g/raw_qd1/fr16g_w3g : dftl_g32 (precond 0, warmup 0.8421052631578947)
+=== dftl params='cache_bytes=3180736,dftl_tpbuf=1'
+[1198910.301497] NVMeVirt: dm_ftl policy=dftl params="cache_bytes=3180736,dftl_tpbuf=1": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+device /dev/nvme3n1 (CSL_Virt_MN_01), 34369765376 B (32777 MiB); trace fr16g_w3g: /mnt/nvme_mounted/dm_trace_32g_raw/fr16g_w3g.csv, capacity 34359738368 B; QD1; max 5h
+[1198910.301497] NVMeVirt: dm_ftl policy=dftl params="cache_bytes=3180736,dftl_tpbuf=1": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+trace: {'sample': 'synthetic', 'kept_regions': 0, 'capacity_gib': 32.0, 'write_gib': 19.0, 'read_gib': 0.0, 'writes': 917504, 'reads': 0, 'turnovers': 0.594}
+trace_replay: device /dev/nvme3n1 model CSL_Virt_MN_01
+trace_replay: 917504 ops (917504 writes 19.0 GiB, 0 reads 0.0 GiB) loaded in 0.0s; device 32.01 GiB; write turnovers 0.59; warm-up ends after op 131071
+trace_replay: warm-up done after 131072 ops in 9.0s
+trace_replay: done in 19.0s (measured 10.0s: 78471 IOPS, reads 0 p99 0us, writes 786432 p99 23us)
+dftl      IOPS=   78471 (R        0 W   78471; R    0.0 W  306.5 MiB/s) WAF= 1.010 mapR/pg=0.943 | read_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | write_us p50=12 p99=23 p99.9=27 p99.99=29 max=89 | 0.01h
+[1198848.616980] NVMeVirt: [dm final] policy=iurmw L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8391056 (host 8391056 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 8388876 gc 0 rmw 0 fold 0 map 0) host_read_pages=8389144 erases=0 map_miss=0 mem=4195528
+[1198879.350235] NVMeVirt: [dm final] policy=page4k L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=4980677 (host 4980677 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=999 reads(host 135 gc 0 rmw 0 fold 0 map 0) host_read_pages=536 erases=0 map_miss=0 mem=33564224
+[1198909.316340] NVMeVirt: [dm final] policy=proposed L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=8270895 (host 4980677 gc 718889 rmw 182 fold 2475120 map 96027 other 0) WAFx1000=1660 reads(host 135 gc 718889 rmw 183 fold 2475120 map 258755) host_read_pages=536 erases=35 map_miss=0 mem=4220592
+[1198929.779012] NVMeVirt: [dm final] policy=dftl L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=4992881 (host 4980677 gc 0 rmw 0 fold 0 map 12204 other 0) WAFx1000=1002 reads(host 135 gc 0 rmw 0 fold 0 map 749912) host_read_pages=536 erases=0 map_miss=4929082 mem=3213507
+Fri Nov 27 03:57:48 AM UTC 2026 fr16g_w3g -> /home/sejun000/dual_mapping/results/final_32g/raw_qd1/fr16g_w3g : leaftl_g32 (precond 0, warmup 0.8421052631578947)
+=== leaftl params='cache_bytes=3082400,leaftl_batch=128'
+[1198930.699262] NVMeVirt: dm_ftl policy=leaftl params="cache_bytes=3082400,leaftl_batch=128": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+device /dev/nvme3n1 (CSL_Virt_MN_01), 34369765376 B (32777 MiB); trace fr16g_w3g: /mnt/nvme_mounted/dm_trace_32g_raw/fr16g_w3g.csv, capacity 34359738368 B; QD1; max 5h
+[1198930.699262] NVMeVirt: dm_ftl policy=leaftl params="cache_bytes=3082400,leaftl_batch=128": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+trace: {'sample': 'synthetic', 'kept_regions': 0, 'capacity_gib': 32.0, 'write_gib': 19.0, 'read_gib': 0.0, 'writes': 917504, 'reads': 0, 'turnovers': 0.594}
+trace_replay: device /dev/nvme3n1 model CSL_Virt_MN_01
+trace_replay: 917504 ops (917504 writes 19.0 GiB, 0 reads 0.0 GiB) loaded in 0.0s; device 32.01 GiB; write turnovers 0.59; warm-up ends after op 131071
+trace_replay: warm-up done after 131072 ops in 10.7s
+trace_replay: done in 22.8s (measured 12.0s: 65480 IOPS, reads 0 p99 0us, writes 786432 p99 19us)
+leaftl    IOPS=   65480 (R        0 W   65480; R    0.0 W  255.8 MiB/s) WAF= 1.034 mapR/pg=0.030 | read_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | write_us p50=12 p99=19 p99.9=394 p99.99=419 max=461 | 0.01h
+[1198879.350235] NVMeVirt: [dm final] policy=page4k L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=4980677 (host 4980677 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=999 reads(host 135 gc 0 rmw 0 fold 0 map 0) host_read_pages=536 erases=0 map_miss=0 mem=33564224
+[1198909.316340] NVMeVirt: [dm final] policy=proposed L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=8270895 (host 4980677 gc 718889 rmw 182 fold 2475120 map 96027 other 0) WAFx1000=1660 reads(host 135 gc 718889 rmw 183 fold 2475120 map 258755) host_read_pages=536 erases=35 map_miss=0 mem=4220592
+[1198929.779012] NVMeVirt: [dm final] policy=dftl L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=4992881 (host 4980677 gc 0 rmw 0 fold 0 map 12204 other 0) WAFx1000=1002 reads(host 135 gc 0 rmw 0 fold 0 map 749912) host_read_pages=536 erases=0 map_miss=4929082 mem=3213507
+[1198953.941721] NVMeVirt: [dm final] policy=leaftl L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=5007510 (host 4980677 gc 0 rmw 0 fold 0 map 26833 other 0) WAFx1000=1005 reads(host 135 gc 0 rmw 0 fold 0 map 23281) host_read_pages=536 erases=0 map_miss=23281 mem=3213389 read_other=0
+Fri Nov 27 03:58:13 AM UTC 2026 fr16g_w3g -> /home/sejun000/dual_mapping/results/final_32g/raw_qd1/fr16g_w3g : fast_g32 (precond 0, warmup 0.8421052631578947)
+=== fast params='cache_bytes=4335816'
+[1198954.893939] NVMeVirt: dm_ftl policy=fast params="cache_bytes=4335816": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+device /dev/nvme3n1 (CSL_Virt_MN_01), 34359738368 B (32768 MiB); trace fr16g_w3g: /mnt/nvme_mounted/dm_trace_32g_raw/fr16g_w3g.csv, capacity 34359738368 B; QD1; max 5h
+[1198954.893939] NVMeVirt: dm_ftl policy=fast params="cache_bytes=4335816": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+trace: {'sample': 'synthetic', 'kept_regions': 0, 'capacity_gib': 32.0, 'write_gib': 19.0, 'read_gib': 0.0, 'writes': 917504, 'reads': 0, 'turnovers': 0.594}
+trace_replay: device /dev/nvme3n1 model CSL_Virt_MN_01
+trace_replay: 917504 ops (917504 writes 19.0 GiB, 0 reads 0.0 GiB) loaded in 0.0s; device 32.00 GiB; write turnovers 0.59; warm-up ends after op 131071
+trace_replay: warm-up done after 131072 ops in 8.6s
+trace_replay: done in 38.9s (measured 30.2s: 26051 IOPS, reads 0 p99 0us, writes 786432 p99 34us)
+fast      IOPS=   26051 (R        0 W   26051; R    0.0 W  101.8 MiB/s) WAF=12.250 mapR/pg=0.000 | read_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | write_us p50=14 p99=34 p99.9=2564 p99.99=32440 max=2388533 | 0.01h
+[1198909.316340] NVMeVirt: [dm final] policy=proposed L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=8270895 (host 4980677 gc 718889 rmw 182 fold 2475120 map 96027 other 0) WAFx1000=1660 reads(host 135 gc 718889 rmw 183 fold 2475120 map 258755) host_read_pages=536 erases=35 map_miss=0 mem=4220592
+[1198929.779012] NVMeVirt: [dm final] policy=dftl L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=4992881 (host 4980677 gc 0 rmw 0 fold 0 map 12204 other 0) WAFx1000=1002 reads(host 135 gc 0 rmw 0 fold 0 map 749912) host_read_pages=536 erases=0 map_miss=4929082 mem=3213507
+[1198953.941721] NVMeVirt: [dm final] policy=leaftl L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=5007510 (host 4980677 gc 0 rmw 0 fold 0 map 26833 other 0) WAFx1000=1005 reads(host 135 gc 0 rmw 0 fold 0 map 23281) host_read_pages=536 erases=0 map_miss=23281 mem=3213389 read_other=0
+[1198994.211783] NVMeVirt: [dm final] policy=fast L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=13828017 (host 4980677 gc 8847340 rmw 0 fold 0 map 0 other 0) WAFx1000=2776 reads(host 135 gc 8847340 rmw 0 fold 0 map 0) host_read_pages=528 erases=284 map_miss=0 mem=1454910
+Fri Nov 27 03:58:53 AM UTC 2026 fr16g_w3g -> /home/sejun000/dual_mapping/results/final_32g/raw_qd1/fr16g_w3g : comap_g32 (precond 0, warmup 0.8421052631578947)
+=== comap params='cache_bytes=4270280,comap_logfrac_ppm=990000,comap_p0=990000'
+[1198995.240209] NVMeVirt: dm_ftl policy=comap params="cache_bytes=4270280,comap_logfrac_ppm=990000,comap_p0=990000": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+device /dev/nvme3n1 (CSL_Virt_MN_01), 34359738368 B (32768 MiB); trace fr16g_w3g: /mnt/nvme_mounted/dm_trace_32g_raw/fr16g_w3g.csv, capacity 34359738368 B; QD1; max 5h
+[1198995.240209] NVMeVirt: dm_ftl policy=comap params="cache_bytes=4270280,comap_logfrac_ppm=990000,comap_p0=990000": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+trace: {'sample': 'synthetic', 'kept_regions': 0, 'capacity_gib': 32.0, 'write_gib': 19.0, 'read_gib': 0.0, 'writes': 917504, 'reads': 0, 'turnovers': 0.594}
+trace_replay: device /dev/nvme3n1 model CSL_Virt_MN_01
+trace_replay: 917504 ops (917504 writes 19.0 GiB, 0 reads 0.0 GiB) loaded in 0.0s; device 32.00 GiB; write turnovers 0.59; warm-up ends after op 131071
+trace_replay: warm-up done after 131072 ops in 28.9s
+trace_replay:  88.4% of ops, phase 2, 61s
+trace_replay: done in 69.9s (measured 41.0s: 19188 IOPS, reads 0 p99 0us, writes 786432 p99 69us)
+comap     IOPS=   19188 (R        0 W   19188; R    0.0 W   75.0 MiB/s) WAF=16.835 mapR/pg=0.583 | read_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | write_us p50=24 p99=69 p99.9=5718 p99.99=43647 max=1237165 | 0.02h
+[1198929.779012] NVMeVirt: [dm final] policy=dftl L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=4992881 (host 4980677 gc 0 rmw 0 fold 0 map 12204 other 0) WAFx1000=1002 reads(host 135 gc 0 rmw 0 fold 0 map 749912) host_read_pages=536 erases=0 map_miss=4929082 mem=3213507
+[1198953.941721] NVMeVirt: [dm final] policy=leaftl L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=5007510 (host 4980677 gc 0 rmw 0 fold 0 map 26833 other 0) WAFx1000=1005 reads(host 135 gc 0 rmw 0 fold 0 map 23281) host_read_pages=536 erases=0 map_miss=23281 mem=3213389 read_other=0
+[1198994.211783] NVMeVirt: [dm final] policy=fast L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=13828017 (host 4980677 gc 8847340 rmw 0 fold 0 map 0 other 0) WAFx1000=2776 reads(host 135 gc 8847340 rmw 0 fold 0 map 0) host_read_pages=528 erases=284 map_miss=0 mem=1454910
+[1199065.624949] NVMeVirt: [dm final] policy=comap L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=25136098 (host 4980677 gc 20083138 rmw 0 fold 0 map 72283 other 0) WAFx1000=5046 reads(host 135 gc 19952626 rmw 0 fold 0 map 464851) host_read_pages=528 erases=650 map_miss=4436602 mem=2207991
+Fri Nov 27 04:00:04 AM UTC 2026 fr16g_w3g -> /home/sejun000/dual_mapping/results/final_32g/raw_qd1/fr16g_w3g : iurmw_g32 (precond 0, warmup 0.8421052631578947)
+=== iurmw params='U=8'
+[1199066.546553] NVMeVirt: dm_ftl policy=iurmw params="U=8": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+device /dev/nvme3n1 (CSL_Virt_MN_01), 34369765376 B (32777 MiB); trace fr16g_w3g: /mnt/nvme_mounted/dm_trace_32g_raw/fr16g_w3g.csv, capacity 34359738368 B; QD1; max 5h
+[1199066.546553] NVMeVirt: dm_ftl policy=iurmw params="U=8": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+trace: {'sample': 'synthetic', 'kept_regions': 0, 'capacity_gib': 32.0, 'write_gib': 19.0, 'read_gib': 0.0, 'writes': 917504, 'reads': 0, 'turnovers': 0.594}
+trace_replay: device /dev/nvme3n1 model CSL_Virt_MN_01
+trace_replay: 917504 ops (917504 writes 19.0 GiB, 0 reads 0.0 GiB) loaded in 0.0s; device 32.01 GiB; write turnovers 0.59; warm-up ends after op 131071
+trace_replay: warm-up done after 131072 ops in 9.7s
+trace_replay: done in 29.7s (measured 20.0s: 39383 IOPS, reads 0 p99 0us, writes 786432 p99 59us)
+iurmw     IOPS=   39383 (R        0 W   39383; R    0.0 W  153.8 MiB/s) WAF= 8.729 mapR/pg=0.000 | read_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | write_us p50=24 p99=59 p99.9=150 p99.99=284 max=1722 | 0.01h
+[1198953.941721] NVMeVirt: [dm final] policy=leaftl L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=5007510 (host 4980677 gc 0 rmw 0 fold 0 map 26833 other 0) WAFx1000=1005 reads(host 135 gc 0 rmw 0 fold 0 map 23281) host_read_pages=536 erases=0 map_miss=23281 mem=3213389 read_other=0
+[1198994.211783] NVMeVirt: [dm final] policy=fast L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=13828017 (host 4980677 gc 8847340 rmw 0 fold 0 map 0 other 0) WAFx1000=2776 reads(host 135 gc 8847340 rmw 0 fold 0 map 0) host_read_pages=528 erases=284 map_miss=0 mem=1454910
+[1199065.624949] NVMeVirt: [dm final] policy=comap L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=25136098 (host 4980677 gc 20083138 rmw 0 fold 0 map 72283 other 0) WAFx1000=5046 reads(host 135 gc 19952626 rmw 0 fold 0 map 464851) host_read_pages=528 erases=650 map_miss=4436602 mem=2207991
+[1199096.723626] NVMeVirt: [dm final] policy=iurmw L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=11061160 (host 4980677 gc 576528 rmw 5503955 fold 0 map 0 other 0) WAFx1000=2220 reads(host 135 gc 576528 rmw 5503955 fold 0 map 0) host_read_pages=536 erases=66 map_miss=0 mem=4195528
+Fri Nov 27 04:00:35 AM UTC 2026 rd4k_2m -> /home/sejun000/dual_mapping/results/final_32g/raw_qd1/rd4k_2m : page4k_g32 (precond 1, warmup 0)
+=== page4k params=''
+[1199097.672844] NVMeVirt: dm_ftl policy=page4k params="": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+device /dev/nvme3n1 (CSL_Virt_MN_01), 34369765376 B (32777 MiB); trace rd4k_2m: /mnt/nvme_mounted/dm_trace_32g_raw/rd4k_2m.csv, capacity 34359738368 B; QD1; max 5h
+[1199097.672844] NVMeVirt: dm_ftl policy=page4k params="": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+trace: {'sample': 'synthetic', 'kept_regions': 0, 'capacity_gib': 32.0, 'write_gib': 0.0, 'read_gib': 8.0, 'writes': 0, 'reads': 2097152, 'turnovers': 0.0}
+trace_replay: device /dev/nvme3n1 model CSL_Virt_MN_01
+trace_replay: 2097152 ops (0 writes 0.0 GiB, 2097152 reads 8.0 GiB) loaded in 0.1s; device 32.01 GiB; write turnovers 0.00; warm-up ends after op 18446744073709551615
+trace_replay: precondition 32.01 GiB in 17.7s (1850 MiB/s)
+trace_replay:  35.1% of ops, phase 2, 60s
+trace_replay:  71.0% of ops, phase 2, 120s
+trace_replay: done in 187.6s (measured 169.8s: 12350 IOPS, reads 2097152 p99 90us, writes 0 p99 0us)
+page4k    IOPS=   12350 (R    12350 W       0; R   48.2 W    0.0 MiB/s) WAF= 0.000 mapR/pg=0.000 | read_us p50=78 p99=90 p99.9=95 p99.99=102 max=2946 | write_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | 0.05h
+[1198994.211783] NVMeVirt: [dm final] policy=fast L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=13828017 (host 4980677 gc 8847340 rmw 0 fold 0 map 0 other 0) WAFx1000=2776 reads(host 135 gc 8847340 rmw 0 fold 0 map 0) host_read_pages=528 erases=284 map_miss=0 mem=1454910
+[1199065.624949] NVMeVirt: [dm final] policy=comap L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=25136098 (host 4980677 gc 20083138 rmw 0 fold 0 map 72283 other 0) WAFx1000=5046 reads(host 135 gc 19952626 rmw 0 fold 0 map 464851) host_read_pages=528 erases=650 map_miss=4436602 mem=2207991
+[1199096.723626] NVMeVirt: [dm final] policy=iurmw L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=11061160 (host 4980677 gc 576528 rmw 5503955 fold 0 map 0 other 0) WAFx1000=2220 reads(host 135 gc 576528 rmw 5503955 fold 0 map 0) host_read_pages=536 erases=66 map_miss=0 mem=4195528
+[1199285.772067] NVMeVirt: [dm final] policy=page4k L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8391056 (host 8391056 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 2097420 gc 0 rmw 0 fold 0 map 0) host_read_pages=2097688 erases=0 map_miss=0 mem=33564224
+Fri Nov 27 04:03:44 AM UTC 2026 rd4k_2m -> /home/sejun000/dual_mapping/results/final_32g/raw_qd1/rd4k_2m : proposed_g32 (precond 1, warmup 0)
+=== proposed params='U=16,fine_extra=0,fine_quota_ppm=40200,fine_full=1,fine_policy_cost_cold=1,gc_select_cost=1,cgc_vict_cb=1,coarse_class=0,adapt=2,uni_onefront=0,rec_block=1,fine_index_cuckoo2=1,map_budget_ppm=125747,onefront_fix=1,pool_cap=4,spill=2,spill_rp=1,spill_rp_clean=1'
+[1199286.742332] NVMeVirt: dm_ftl policy=proposed params="U=16,fine_extra=0,fine_quota_ppm=40200,fine_full=1,fine_policy_cost_cold=1,gc_select_cost=1,cgc_vict_cb=1,coarse_class=0,adapt=2,uni_onefront=0,rec_block=1,fine_index_cuckoo2=1,map_budget_ppm=125747,onefront_fix=1,pool_cap=4,spill=2,spill_rp=1,spill_rp_clean=1": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+device /dev/nvme3n1 (CSL_Virt_MN_01), 34369765376 B (32777 MiB); trace rd4k_2m: /mnt/nvme_mounted/dm_trace_32g_raw/rd4k_2m.csv, capacity 34359738368 B; QD1; max 5h
+[1199286.742332] NVMeVirt: dm_ftl policy=proposed params="U=16,fine_extra=0,fine_quota_ppm=40200,fine_full=1,fine_policy_cost_cold=1,gc_select_cost=1,cgc_vict_cb=1,coarse_class=0,adapt=2,uni_onefront=0,rec_block=1,fine_index_cuckoo2=1,map_budget_ppm=125747,onefront_fix=1,pool_cap=4,spill=2,spill_rp=1,spill_rp_clean=1": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+trace: {'sample': 'synthetic', 'kept_regions': 0, 'capacity_gib': 32.0, 'write_gib': 0.0, 'read_gib': 8.0, 'writes': 0, 'reads': 2097152, 'turnovers': 0.0}
+trace_replay: device /dev/nvme3n1 model CSL_Virt_MN_01
+trace_replay: 2097152 ops (0 writes 0.0 GiB, 2097152 reads 8.0 GiB) loaded in 0.1s; device 32.01 GiB; write turnovers 0.00; warm-up ends after op 18446744073709551615
+trace_replay: precondition 32.01 GiB in 19.1s (1719 MiB/s)
+trace_replay:  35.0% of ops, phase 2, 60s
+trace_replay:  69.9% of ops, phase 2, 120s
+trace_replay: done in 190.8s (measured 171.7s: 12217 IOPS, reads 2097152 p99 90us, writes 0 p99 0us)
+proposed  IOPS=   12217 (R    12217 W       0; R   47.7 W    0.0 MiB/s) WAF= 0.000 mapR/pg=0.000 | read_us p50=82 p99=90 p99.9=95 p99.99=101 max=3667 | write_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | 0.05h
+[1199065.624949] NVMeVirt: [dm final] policy=comap L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=25136098 (host 4980677 gc 20083138 rmw 0 fold 0 map 72283 other 0) WAFx1000=5046 reads(host 135 gc 19952626 rmw 0 fold 0 map 464851) host_read_pages=528 erases=650 map_miss=4436602 mem=2207991
+[1199096.723626] NVMeVirt: [dm final] policy=iurmw L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=11061160 (host 4980677 gc 576528 rmw 5503955 fold 0 map 0 other 0) WAFx1000=2220 reads(host 135 gc 576528 rmw 5503955 fold 0 map 0) host_read_pages=536 erases=66 map_miss=0 mem=4195528
+[1199285.772067] NVMeVirt: [dm final] policy=page4k L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8391056 (host 8391056 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 2097420 gc 0 rmw 0 fold 0 map 0) host_read_pages=2097688 erases=0 map_miss=0 mem=33564224
+[1199478.029566] NVMeVirt: [dm final] policy=proposed L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8391056 (host 8391056 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 2097420 gc 0 rmw 0 fold 0 map 0) host_read_pages=2097688 erases=0 map_miss=0 mem=4220592
+Fri Nov 27 04:06:57 AM UTC 2026 rd4k_2m -> /home/sejun000/dual_mapping/results/final_32g/raw_qd1/rd4k_2m : dftl_g32 (precond 1, warmup 0)
+=== dftl params='cache_bytes=3180736,dftl_tpbuf=1'
+[1199478.963222] NVMeVirt: dm_ftl policy=dftl params="cache_bytes=3180736,dftl_tpbuf=1": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+device /dev/nvme3n1 (CSL_Virt_MN_01), 34369765376 B (32777 MiB); trace rd4k_2m: /mnt/nvme_mounted/dm_trace_32g_raw/rd4k_2m.csv, capacity 34359738368 B; QD1; max 5h
+[1199478.963222] NVMeVirt: dm_ftl policy=dftl params="cache_bytes=3180736,dftl_tpbuf=1": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+trace: {'sample': 'synthetic', 'kept_regions': 0, 'capacity_gib': 32.0, 'write_gib': 0.0, 'read_gib': 8.0, 'writes': 0, 'reads': 2097152, 'turnovers': 0.0}
+trace_replay: device /dev/nvme3n1 model CSL_Virt_MN_01
+trace_replay: 2097152 ops (0 writes 0.0 GiB, 2097152 reads 8.0 GiB) loaded in 0.1s; device 32.01 GiB; write turnovers 0.00; warm-up ends after op 18446744073709551615
+trace_replay: precondition 32.01 GiB in 17.2s (1904 MiB/s)
+trace_replay:  24.9% of ops, phase 2, 60s
+trace_replay:  49.5% of ops, phase 2, 120s
+trace_replay:  74.2% of ops, phase 2, 180s
+trace_replay:  99.0% of ops, phase 2, 240s
+trace_replay: done in 259.8s (measured 242.5s: 8647 IOPS, reads 2097152 p99 125us, writes 0 p99 0us)
+dftl      IOPS=    8646 (R     8646 W       0; R   33.8 W    0.0 MiB/s) WAF=272.000 mapR/pg=0.967 | read_us p50=112 p99=125 p99.9=132 p99.99=158 max=3313 | write_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | 0.07h
+[1199096.723626] NVMeVirt: [dm final] policy=iurmw L=8391056 NB=274 P=32768 submitted=4980736 host=4980677 prog=11061160 (host 4980677 gc 576528 rmw 5503955 fold 0 map 0 other 0) WAFx1000=2220 reads(host 135 gc 576528 rmw 5503955 fold 0 map 0) host_read_pages=536 erases=66 map_miss=0 mem=4195528
+[1199285.772067] NVMeVirt: [dm final] policy=page4k L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8391056 (host 8391056 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 2097420 gc 0 rmw 0 fold 0 map 0) host_read_pages=2097688 erases=0 map_miss=0 mem=33564224
+[1199478.029566] NVMeVirt: [dm final] policy=proposed L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8391056 (host 8391056 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 2097420 gc 0 rmw 0 fold 0 map 0) host_read_pages=2097688 erases=0 map_miss=0 mem=4220592
+[1199739.286490] NVMeVirt: [dm final] policy=dftl L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8399251 (host 8391056 gc 0 rmw 0 fold 0 map 8195 other 0) WAFx1000=1000 reads(host 2097420 gc 0 rmw 0 fold 0 map 2044005) host_read_pages=2097688 erases=0 map_miss=10419285 mem=3213507
+Fri Nov 27 04:11:18 AM UTC 2026 rd4k_2m -> /home/sejun000/dual_mapping/results/final_32g/raw_qd1/rd4k_2m : leaftl_g32 (precond 1, warmup 0)
+=== leaftl params='cache_bytes=3082400,leaftl_batch=128'
+[1199740.197243] NVMeVirt: dm_ftl policy=leaftl params="cache_bytes=3082400,leaftl_batch=128": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+device /dev/nvme3n1 (CSL_Virt_MN_01), 34369765376 B (32777 MiB); trace rd4k_2m: /mnt/nvme_mounted/dm_trace_32g_raw/rd4k_2m.csv, capacity 34359738368 B; QD1; max 5h
+[1199740.197243] NVMeVirt: dm_ftl policy=leaftl params="cache_bytes=3082400,leaftl_batch=128": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+trace: {'sample': 'synthetic', 'kept_regions': 0, 'capacity_gib': 32.0, 'write_gib': 0.0, 'read_gib': 8.0, 'writes': 0, 'reads': 2097152, 'turnovers': 0.0}
+trace_replay: device /dev/nvme3n1 model CSL_Virt_MN_01
+trace_replay: 2097152 ops (0 writes 0.0 GiB, 2097152 reads 8.0 GiB) loaded in 0.1s; device 32.01 GiB; write turnovers 0.00; warm-up ends after op 18446744073709551615
+trace_replay: precondition 32.01 GiB in 17.2s (1901 MiB/s)
+trace_replay:  35.0% of ops, phase 2, 60s
+trace_replay:  69.9% of ops, phase 2, 120s
+trace_replay: done in 188.4s (measured 171.0s: 12261 IOPS, reads 2097152 p99 91us, writes 0 p99 0us)
+leaftl    IOPS=   12261 (R    12261 W       0; R   47.9 W    0.0 MiB/s) WAF= 0.000 mapR/pg=0.000 | read_us p50=78 p99=91 p99.9=96 p99.99=127 max=3169 | write_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | 0.05h
+[1199285.772067] NVMeVirt: [dm final] policy=page4k L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8391056 (host 8391056 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 2097420 gc 0 rmw 0 fold 0 map 0) host_read_pages=2097688 erases=0 map_miss=0 mem=33564224
+[1199478.029566] NVMeVirt: [dm final] policy=proposed L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8391056 (host 8391056 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 2097420 gc 0 rmw 0 fold 0 map 0) host_read_pages=2097688 erases=0 map_miss=0 mem=4220592
+[1199739.286490] NVMeVirt: [dm final] policy=dftl L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8399251 (host 8391056 gc 0 rmw 0 fold 0 map 8195 other 0) WAFx1000=1000 reads(host 2097420 gc 0 rmw 0 fold 0 map 2044005) host_read_pages=2097688 erases=0 map_miss=10419285 mem=3213507
+[1199928.997074] NVMeVirt: [dm final] policy=leaftl L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8391056 (host 8391056 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 2097416 gc 0 rmw 0 fold 0 map 0) host_read_pages=2097688 erases=0 map_miss=0 mem=786672 read_other=0
+Fri Nov 27 04:14:28 AM UTC 2026 rd4k_2m -> /home/sejun000/dual_mapping/results/final_32g/raw_qd1/rd4k_2m : fast_g32 (precond 1, warmup 0)
+=== fast params='cache_bytes=4335816'
+[1199929.940907] NVMeVirt: dm_ftl policy=fast params="cache_bytes=4335816": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+device /dev/nvme3n1 (CSL_Virt_MN_01), 34359738368 B (32768 MiB); trace rd4k_2m: /mnt/nvme_mounted/dm_trace_32g_raw/rd4k_2m.csv, capacity 34359738368 B; QD1; max 5h
+[1199929.940907] NVMeVirt: dm_ftl policy=fast params="cache_bytes=4335816": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+trace: {'sample': 'synthetic', 'kept_regions': 0, 'capacity_gib': 32.0, 'write_gib': 0.0, 'read_gib': 8.0, 'writes': 0, 'reads': 2097152, 'turnovers': 0.0}
+trace_replay: device /dev/nvme3n1 model CSL_Virt_MN_01
+trace_replay: 2097152 ops (0 writes 0.0 GiB, 2097152 reads 8.0 GiB) loaded in 0.1s; device 32.00 GiB; write turnovers 0.00; warm-up ends after op 18446744073709551615
+trace_replay: precondition 32.00 GiB in 18.7s (1757 MiB/s)
+trace_replay:  35.3% of ops, phase 2, 60s
+trace_replay:  70.3% of ops, phase 2, 120s
+trace_replay: done in 189.0s (measured 170.3s: 12316 IOPS, reads 2097152 p99 90us, writes 0 p99 0us)
+fast      IOPS=   12316 (R    12316 W       0; R   48.1 W    0.0 MiB/s) WAF= 0.000 mapR/pg=0.000 | read_us p50=78 p99=90 p99.9=95 p99.99=116 max=3741 | write_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | 0.05h
+[1199478.029566] NVMeVirt: [dm final] policy=proposed L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8391056 (host 8391056 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 2097420 gc 0 rmw 0 fold 0 map 0) host_read_pages=2097688 erases=0 map_miss=0 mem=4220592
+[1199739.286490] NVMeVirt: [dm final] policy=dftl L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8399251 (host 8391056 gc 0 rmw 0 fold 0 map 8195 other 0) WAFx1000=1000 reads(host 2097420 gc 0 rmw 0 fold 0 map 2044005) host_read_pages=2097688 erases=0 map_miss=10419285 mem=3213507
+[1199928.997074] NVMeVirt: [dm final] policy=leaftl L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8391056 (host 8391056 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 2097416 gc 0 rmw 0 fold 0 map 0) host_read_pages=2097688 erases=0 map_miss=0 mem=786672 read_other=0
+[1200119.462256] NVMeVirt: [dm final] policy=fast L=8391056 NB=274 P=32768 submitted=8388608 host=8388608 prog=8388608 (host 8388608 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 2097416 gc 0 rmw 0 fold 0 map 0) host_read_pages=2097680 erases=0 map_miss=0 mem=1024
+Fri Nov 27 04:17:38 AM UTC 2026 rd4k_2m -> /home/sejun000/dual_mapping/results/final_32g/raw_qd1/rd4k_2m : comap_g32 (precond 1, warmup 0)
+=== comap params='cache_bytes=4270280,comap_logfrac_ppm=990000,comap_p0=990000'
+[1200120.396838] NVMeVirt: dm_ftl policy=comap params="cache_bytes=4270280,comap_logfrac_ppm=990000,comap_p0=990000": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+device /dev/nvme3n1 (CSL_Virt_MN_01), 34359738368 B (32768 MiB); trace rd4k_2m: /mnt/nvme_mounted/dm_trace_32g_raw/rd4k_2m.csv, capacity 34359738368 B; QD1; max 5h
+[1200120.396838] NVMeVirt: dm_ftl policy=comap params="cache_bytes=4270280,comap_logfrac_ppm=990000,comap_p0=990000": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+trace: {'sample': 'synthetic', 'kept_regions': 0, 'capacity_gib': 32.0, 'write_gib': 0.0, 'read_gib': 8.0, 'writes': 0, 'reads': 2097152, 'turnovers': 0.0}
+trace_replay: device /dev/nvme3n1 model CSL_Virt_MN_01
+trace_replay: 2097152 ops (0 writes 0.0 GiB, 2097152 reads 8.0 GiB) loaded in 0.1s; device 32.00 GiB; write turnovers 0.00; warm-up ends after op 18446744073709551615
+trace_replay: precondition 32.00 GiB in 58.8s (558 MiB/s)
+trace_replay:  34.9% of ops, phase 2, 60s
+trace_replay:  69.4% of ops, phase 2, 120s
+trace_replay: done in 232.0s (measured 173.1s: 12114 IOPS, reads 2097152 p99 122us, writes 0 p99 0us)
+comap     IOPS=   12114 (R    12114 W       0; R   47.3 W    0.0 MiB/s) WAF=16.000 mapR/pg=0.028 | read_us p50=80 p99=122 p99.9=123 p99.99=136 max=3239 | write_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | 0.06h
+[1199739.286490] NVMeVirt: [dm final] policy=dftl L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8399251 (host 8391056 gc 0 rmw 0 fold 0 map 8195 other 0) WAFx1000=1000 reads(host 2097420 gc 0 rmw 0 fold 0 map 2044005) host_read_pages=2097688 erases=0 map_miss=10419285 mem=3213507
+[1199928.997074] NVMeVirt: [dm final] policy=leaftl L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8391056 (host 8391056 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 2097416 gc 0 rmw 0 fold 0 map 0) host_read_pages=2097688 erases=0 map_miss=0 mem=786672 read_other=0
+[1200119.462256] NVMeVirt: [dm final] policy=fast L=8391056 NB=274 P=32768 submitted=8388608 host=8388608 prog=8388608 (host 8388608 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 2097416 gc 0 rmw 0 fold 0 map 0) host_read_pages=2097680 erases=0 map_miss=0 mem=1024
+[1200352.841280] NVMeVirt: [dm final] policy=comap L=8391056 NB=274 P=32768 submitted=8388608 host=8388608 prog=24413369 (host 8388608 gc 16020400 rmw 0 fold 0 map 4361 other 0) WAFx1000=2910 reads(host 2097416 gc 15597568 rmw 0 fold 0 map 70451) host_read_pages=2097680 erases=488 map_miss=7942154 mem=3297465
+Fri Nov 27 04:21:31 AM UTC 2026 rd4k_2m -> /home/sejun000/dual_mapping/results/final_32g/raw_qd1/rd4k_2m : iurmw_g32 (precond 1, warmup 0)
+=== iurmw params='U=8'
+[1200353.763321] NVMeVirt: dm_ftl policy=iurmw params="U=8": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+device /dev/nvme3n1 (CSL_Virt_MN_01), 34369765376 B (32777 MiB); trace rd4k_2m: /mnt/nvme_mounted/dm_trace_32g_raw/rd4k_2m.csv, capacity 34359738368 B; QD1; max 5h
+[1200353.763321] NVMeVirt: dm_ftl policy=iurmw params="U=8": NB=274 lines x P=32768 pages, logical 8391056 pages (32777 MiB), physical 35072 MiB
+trace: {'sample': 'synthetic', 'kept_regions': 0, 'capacity_gib': 32.0, 'write_gib': 0.0, 'read_gib': 8.0, 'writes': 0, 'reads': 2097152, 'turnovers': 0.0}
+trace_replay: device /dev/nvme3n1 model CSL_Virt_MN_01
+trace_replay: 2097152 ops (0 writes 0.0 GiB, 2097152 reads 8.0 GiB) loaded in 0.1s; device 32.01 GiB; write turnovers 0.00; warm-up ends after op 18446744073709551615
+trace_replay: precondition 32.01 GiB in 17.2s (1905 MiB/s)
+trace_replay:  35.0% of ops, phase 2, 60s
+trace_replay:  70.0% of ops, phase 2, 120s
+trace_replay: done in 188.6s (measured 171.3s: 12244 IOPS, reads 2097152 p99 90us, writes 0 p99 0us)
+iurmw     IOPS=   12244 (R    12244 W       0; R   47.8 W    0.0 MiB/s) WAF= 0.000 mapR/pg=0.000 | read_us p50=82 p99=90 p99.9=96 p99.99=101 max=1731 | write_us p50=0 p99=0 p99.9=0 p99.99=0 max=0 | 0.05h
+[1199928.997074] NVMeVirt: [dm final] policy=leaftl L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8391056 (host 8391056 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 2097416 gc 0 rmw 0 fold 0 map 0) host_read_pages=2097688 erases=0 map_miss=0 mem=786672 read_other=0
+[1200119.462256] NVMeVirt: [dm final] policy=fast L=8391056 NB=274 P=32768 submitted=8388608 host=8388608 prog=8388608 (host 8388608 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 2097416 gc 0 rmw 0 fold 0 map 0) host_read_pages=2097680 erases=0 map_miss=0 mem=1024
+[1200352.841280] NVMeVirt: [dm final] policy=comap L=8391056 NB=274 P=32768 submitted=8388608 host=8388608 prog=24413369 (host 8388608 gc 16020400 rmw 0 fold 0 map 4361 other 0) WAFx1000=2910 reads(host 2097416 gc 15597568 rmw 0 fold 0 map 70451) host_read_pages=2097680 erases=488 map_miss=7942154 mem=3297465
+[1200542.798154] NVMeVirt: [dm final] policy=iurmw L=8391056 NB=274 P=32768 submitted=8391056 host=8391056 prog=8391056 (host 8391056 gc 0 rmw 0 fold 0 map 0 other 0) WAFx1000=1000 reads(host 2097420 gc 0 rmw 0 fold 0 map 0) host_read_pages=2097688 erases=0 map_miss=0 mem=4195528
+Fri Nov 27 04:24:41 AM UTC 2026 all done
