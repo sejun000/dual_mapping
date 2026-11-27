@@ -74,6 +74,9 @@ struct dm_ns {
 	u32 rd_bytes;
 	u32 map_rr;
 	u32 map_pend;   /* map pages buffered toward the next oneshot program */
+	/* (2026-11-12) FTL cores (dram mode 1): a displacement search occupies one of DM_FCORES firmware cores for its DRAM
+	 * time; a host request starts only when a core is free (all cores busy with searches -> it waits) */
+	int fcore_on; u64 fcore[4];
 	u64 host_done;  /* latest completion time of any host-path NAND op issued so far (Flush waits for this) */
 	struct dm_bgop *bg; u32 bg_head, bg_n;
 	struct dm_pend *pend; u32 pend_n;   /* write-buffer space of requests whose pages sit in the core's sort batch */
@@ -220,6 +223,31 @@ static void dm_cb_read(void *ctx, u64 ppn, int src)
 	d->rd_pending = 1; d->rd_src = src; d->rd_ppa = p; d->rd_bytes = d->spp->pgsz;
 }
 
+/* (2026-11-11) DRAM time on the host path: the work ends before the next flash op of this request can start */
+static void dm_cb_dram(void *ctx, u64 ns, int mode)
+{
+	struct dm_ns *d = ctx;
+	if (!d->in_host) return;
+	if (mode == 2) return;   /* table-lock waits: not modeled (per-bucket locks block only the 2-3 moved buckets) */
+	dm_read_flush(d);
+	if (mode == 1) {   /* the search runs on the earliest-free FTL core */
+		int i, c = 0;
+		for (i = 1; i < 4; i++) if (d->fcore[i] < d->fcore[c]) c = i;
+		if (d->fcore[c] > d->stime) d->stime = d->fcore[c];
+		d->fcore[c] = d->stime + ns; d->fcore_on = 1;
+	}
+	d->stime += ns;
+	if (d->stime > d->latest) d->latest = d->stime;
+}
+
+/* (2026-11-12) a host request needs a free FTL core to start: the earliest time any of the 4 cores is free */
+static u64 dm_fcore_avail(struct dm_ns *d)
+{
+	u64 m = d->fcore[0]; int i;
+	for (i = 1; i < 4; i++) if (d->fcore[i] < m) m = d->fcore[i];
+	return m;
+}
+
 static void dm_cb_erase(void *ctx, u32 blk)
 {
 	struct dm_ns *d = ctx;
@@ -276,7 +304,7 @@ void conv_init_namespace(struct nvmev_ns *ns, uint32_t id, uint64_t size, void *
 	if (d->g.U > DM_IU_PAGES && d->g.L % d->g.U) d->g.L += d->g.U - d->g.L % d->g.U;
 	else d->g.L -= d->g.L % d->g.U;
 
-	fo.ctx = d; fo.prog = dm_cb_prog; fo.read = dm_cb_read; fo.erase = dm_cb_erase;
+	fo.ctx = d; fo.prog = dm_cb_prog; fo.read = dm_cb_read; fo.erase = dm_cb_erase; fo.dram = dm_cb_dram;
 	d->core = dm_policy.create(&d->g, &fo, &d->st, dm_params);
 	NVMEV_ASSERT(d->core);
 	dm_wbuf_init(&d->wb, d->g.U, DM_WBUF_BYTES / 4096, dm_emit, d, &d->st.host_submitted);
@@ -343,6 +371,7 @@ static bool dm_write(struct nvmev_ns *ns, struct nvmev_request *req, struct nvme
 		dm_bg_fill(d, req->nsecs_start);
 		dm_bg_pace(d, end_lpn - start_lpn + 1, xfer_done);
 	}
+	if (d->fcore_on && dm_fcore_avail(d) > xfer_done) xfer_done = dm_fcore_avail(d);
 	d->in_host = 1; d->stime = xfer_done; d->latest = xfer_done;
 	dm_wbuf_write(&d->wb, start_lpn, end_lpn - start_lpn + 1);
 	dm_read_flush(d);
@@ -382,6 +411,7 @@ static bool dm_read(struct nvmev_ns *ns, struct nvmev_request *req, struct nvmev
 		dm_bg_fill(d, req->nsecs_start);
 	d->in_host = 1;
 	d->stime = req->nsecs_start + (LBA_TO_BYTE(nr_lba) <= KB(4) ? spp->fw_4kb_rd_lat : spp->fw_rd_lat);
+	if (d->fcore_on && dm_fcore_avail(d) > req->nsecs_start) d->stime += dm_fcore_avail(d) - req->nsecs_start;
 	d->latest = d->stime;
 	for (lpn = start_lpn; lpn <= end_lpn; lpn++) {
 		d->st.host_read_pages++;

@@ -76,7 +76,7 @@ enum {
 #define PLNS_PER_LUN (1)
 #define FLASH_PAGE_SIZE KB(32)
 #define ONESHOT_PAGE_SIZE (FLASH_PAGE_SIZE * 1)
-#define BLKS_PER_PLN (373) /* dual_mapping: ~373 superblocks, same block count as the simulator (4 TiB : 12 GiB) */
+#define BLKS_PER_PLN (274) /* dual_mapping 2026-11-11: 32 GB host-visible device (memmap 35073M), 128 MiB superblocks (8 MiB per die); was 373 (ssd_config.h.nb373) */
 #define BLK_SIZE (0) /*BLKS_PER_PLN should not be 0 */
 static_assert((ONESHOT_PAGE_SIZE % FLASH_PAGE_SIZE) == 0);
 

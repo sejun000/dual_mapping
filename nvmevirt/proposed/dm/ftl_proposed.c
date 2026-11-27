@@ -68,6 +68,9 @@ enum { PROP_FREE = 0, PROP_FINE = 1, PROP_COARSE = 2 };
 enum { PS_HOST = 0, PS_FOLD, PS_REFOLD, PS_CLEAN, PS_ZEROFILL };
 
 struct prop_fr { s32 blk; u32 next; };
+/* (2026-11-13) crash-recovery log record: coarse log (key = IU, val = chunk index), fine log (key = LPN, val = PPN or
+ * DM_NONE32 = the fine page was removed) */
+struct prop_cr { u32 key, val; };
 
 struct prop {
 	struct dm_geom g; struct dm_flash_ops fo; struct dm_stats *st;
@@ -93,6 +96,12 @@ struct prop {
 	 * small open-addressed hash of bucket ids stamped with the search epoch; counters (cumulative incl. warmup) */
 	u32 ct_kick; u64 *kq_b; s32 *kq_par; u8 *kq_k; u64 *kh_key; u32 *kh_ep, kh_mask, kep;
 	u64 kick_n, kick_ok, kick_fail, kick_moves;
+	/* (2026-11-11) DRAM bucket reads per displacement search (dequeued buckets + alt-bucket probes), log2 bins
+	 * [1],[2..3],[4..7],...; observation only */
+	u64 kick_rd, kick_rdh[16];
+	/* (2026-11-11) DRAM timing: dram_ns per bucket probed by a displacement search (charged on the host path);
+	 * dram_lock: the search locks the table, lookups and inserts wait for it */
+	u32 dram_ns; int dram_lock; u64 kick_probe;
 	/* physical */
 	u32 *p2l; u8 *btag; s32 *bvalid; u64 *bseq; u64 alloc_seq;
 	s32 *freelist; u32 nfree;
@@ -127,6 +136,17 @@ struct prop {
 	u64 rp_n, rp_pages, rp_wait, rp_rate, rp_wr, rp_rd, rp_cevict, rp_cdirty;
 	/* fragment-scan scratch (struct prop_fs, ~1.5 KB at U <= 128) as a stack indexed by nesting depth, off the kernel stack */
 	struct prop_fs *fsp; int fsd;
+	/* (2026-11-13) crash recovery as in the paper (Sec. 3 Crash Recovery), off unless crash_log=K > 0. Coarse-map and
+	 * fine-map changes go to two superpage-sized DRAM log buffers (crash_sp pages x 4 KiB, capacitor-protected), each
+	 * written to NAND when full. After K coarse log superpages the whole coarse map is checkpointed; after K fine log
+	 * superpages the fine logs are applied to recovery FTPs (separate from the run-time spill FTPs). Simulated NAND
+	 * content: cr_ckpt (coarse chunk values), cr_rftp (recovery FTP images, lpn -> fine ppn), cr_clog / cr_flog (log
+	 * superpages since the last checkpoint / apply). crash_test=1: prop_verify cuts the power, recovers and compares
+	 * every LPN's mapping and every block's valid count with the state before the cut. No effect when crash_log=0. */
+	u32 cr_k, cr_sp, cr_rec, *cr_ckpt, *cr_rftp, *cr_ep, cr_epoch; int cr_test, cr_busy;
+	struct prop_cr *cr_cbuf, *cr_fbuf, *cr_clog, *cr_flog;
+	u64 cr_nc, cr_nf, cr_nclog, cr_nflog, cr_logcap;
+	u64 cr_lprog, cr_ckprog, cr_ftprd, cr_ftpwr, cr_nck, cr_napply, cr_nrec, cr_recrd, cr_revict;
 };
 
 /* ------------------------------------------------------------------ FP helpers (integers in/out) */
@@ -236,9 +256,19 @@ static int prop_kh_add(struct prop *f, u64 b)
  * entry's other bucket alt; a free way in alt ends the search, else alt is enqueued (parent (B, k)) if unvisited and
  * fewer than ct_kick buckets were visited. Visited buckets are distinct, so the path is executed from its end (each
  * entry, lpn and ppn, into the slot freed after it), freeing one way of b1 / b2. 1 = room made. */
+static void prop_kick_rec(struct prop *f, u32 rd, u32 probes)
+{
+	f->kick_probe += probes;
+	/* (2026-11-12) one DRAM round (dram_ns) per dequeued bucket: the 4 alt-bucket probes of one bucket are independent
+	 * and overlap across DRAM banks, consecutive rounds depend on each other (lower bound on the search time) */
+	if (f->dram_ns && f->fo.dram) f->fo.dram(f->fo.ctx, (u64)(rd - probes) * f->dram_ns, f->dram_lock ? 1 : 0);
+	int b = 0;
+	while ((rd >> (b + 1)) && b < 15) b++;
+	f->kick_rd += rd; f->kick_rdh[b]++;
+}
 static int prop_ct_kick(struct prop *f, u64 lpn)
 {
-	u32 nq = 0, h, nvis = 2; int k;
+	u32 nq = 0, h, nvis = 2, rd = 0, pr = 0; int k;
 	if (!f->ct_kick) return 0;
 	f->kick_n++;
 	if (++f->kep == 0) { memset(f->kh_ep, 0, sizeof(u32) * (f->kh_mask + 1)); f->kep = 1; }
@@ -246,11 +276,13 @@ static int prop_ct_kick(struct prop *f, u64 lpn)
 	f->kq_b[nq] = prop_ct_b2(f, lpn); f->kq_par[nq] = -1; f->kq_k[nq] = 0; prop_kh_add(f, f->kq_b[nq]); nq++;
 	for (h = 0; h < nq; h++) {
 		u64 B = f->kq_b[h];
+		rd++;   /* read bucket B */
 		for (k = 0; k < 4; k++) {
 			u32 e = f->ct_lpn[B * 4 + k]; u64 alt; int fr;
 			if (e == DM_NONE32) continue;
 			alt = prop_ct_b1(f, e) == B ? prop_ct_b2(f, e) : prop_ct_b1(f, e);
 			fr = prop_ct_free_in(f, alt);
+			rd++; pr++;   /* read bucket alt (B itself was read when it was probed / by the room check) */
 			if (fr >= 0) {   /* move (B, k) -> (alt, fr), then each parent's entry into the slot just vacated */
 				u64 tb = alt; int tk = fr, sk = k; s32 n = (s32)h;
 				while (n >= 0) {
@@ -259,12 +291,12 @@ static int prop_ct_kick(struct prop *f, u64 lpn)
 					f->ct_lpn[sb * 4 + sk] = DM_NONE32; f->ct_ppn[sb * 4 + sk] = DM_NONE32; f->kick_moves++;
 					tb = sb; tk = sk; sk = f->kq_k[n]; n = f->kq_par[n];
 				}
-				f->kick_ok++; return 1;
+				f->kick_ok++; prop_kick_rec(f, rd, pr); return 1;
 			}
 			if (nvis < f->ct_kick && prop_kh_add(f, alt)) { nvis++; f->kq_b[nq] = alt; f->kq_par[nq] = (s32)h; f->kq_k[nq] = (u8)k; nq++; }
 		}
 	}
-	f->kick_fail++; return 0;
+	f->kick_fail++; prop_kick_rec(f, rd, pr); return 0;
 }
 static inline s64 prop_ct_must(const struct prop *f, u64 lpn)
 {
@@ -297,11 +329,14 @@ static inline u32 prop_cm(const struct prop *f, u64 iu)
 	e &= f->cmask;
 	return e == f->cmask ? DM_NONE32 : e * f->U;
 }
+static void prop_cr_coarse(struct prop *f, u64 iu);
+static void prop_cr_fine(struct prop *f, u64 lpn, u32 ppn);
 /* set the chunk (DM_NONE32 = none); the flag bits are kept */
 static inline void prop_cm_set(struct prop *f, u64 iu, u32 ppn)
 {
 	if (!f->ct_on) { f->coarse_map[iu] = ppn; return; }
 	f->coarse_map[iu] = (f->coarse_map[iu] & ~f->cmask) | (ppn == DM_NONE32 ? f->cmask : ppn / f->U);
+	if (f->cr_k) prop_cr_coarse(f, iu);   /* crash recovery: coarse-map log */
 }
 
 /* ------------------------------------------------------------------ fine index accessors (pool or cuckoo2) */
@@ -361,6 +396,7 @@ static inline void prop_slot_set(struct prop *f, s32 fi, u32 off, u32 ppn)
 	if (!f->ct_on) f->fslot[(u64)fi * f->U + off] = ppn;
 	else if (prop_spl(f, (u64)fi)) f->ftp[(u64)fi * f->U + off] = ppn;   /* the FTP image; caller marks the FTP dirty */
 	else { prop_rp_dirty(f, (u64)fi); f->ct_ppn[prop_ct_must(f, (u64)fi * f->U + off)] = ppn; }
+	if (f->cr_k) prop_cr_fine(f, (u64)fi * f->U + off, ppn);   /* crash recovery: fine-map log */
 }
 
 /* rec_block host_birth (latest birth of a host-frontier fine block holding one of the IU's fragments) is computed
@@ -505,6 +541,10 @@ static void prop_fine_release(struct prop *f, u64 iu, const struct prop_fs *fs)
 	s32 i;
 	f->fepoch++;
 	if (f->rp_clean) prop_rp_dirty(f, iu);
+	if (f->cr_k && f->ct_on) {   /* crash recovery: every fine page of the IU leaves the fine map */
+		pm_t bm = fs->mask;
+		while (bm) { u32 k = pm_ctz(bm); bm &= bm - 1; prop_cr_fine(f, iu * f->U + k, DM_NONE32); }
+	}
 	if (f->ct_on && prop_spl(f, iu)) {   /* ftlsim fine_release of a spilled IU: its FTP copy just becomes stale */
 		pm_t bm = fs->mask;
 		while (bm) { u32 k = pm_ctz(bm); bm &= bm - 1; f->ftp[iu * f->U + k] = DM_NONE32; }
@@ -763,6 +803,7 @@ static void prop_fine_write(struct prop *f, u64 lpn)
 			f->coarse_map[iu] |= PROP_FLAG;
 			/* ftlsim drops the chunk when d reaches U; here it is dropped lazily (prop_coarse_gc) */
 		}
+		if (f->cr_k) prop_cr_fine(f, lpn, ppn);   /* crash recovery: fine-map log */
 		return;
 	}
 	if (f->fbitmap[fi] & bit) {
@@ -1127,6 +1168,7 @@ static void prop_ct_ensure(struct prop *f, u64 lpn)
 	if (!f->ct_on) return;
 	fi = prop_fi(f, cur_iu);
 	if (prop_spl(f, cur_iu)) prop_unspill(f, cur_iu, 0);   /* spilled bit: FTP read, pointers back into the table */
+	if (f->dram_lock && f->fo.dram) f->fo.dram(f->fo.ctx, 0, 2);
 	if (fi >= 0 && prop_ct_find(f, lpn) >= 0) return;   /* overwrite of a resident page: no new entry */
 	for (tries = 0; ; ++tries) {
 		u64 best;
@@ -1146,6 +1188,175 @@ static void prop_ct_ensure(struct prop *f, u64 lpn)
 	}
 }
 
+/* ------------------------------------------------------------------ crash recovery (crash_log=K, off by default) */
+static void prop_cr_prog(struct prop *f, u64 n, u64 *ctr)   /* n map-page programs (timing + stats only) */
+{
+	u64 i;
+	for (i = 0; i < n; i++) { f->st->prog[DM_P_MAP]++; f->fo.prog(f->fo.ctx, DM_NOPPN, DM_P_MAP); }
+	*ctr += n;
+}
+static void prop_cr_rd(struct prop *f, u64 n, u64 *ctr)
+{
+	u64 i;
+	for (i = 0; i < n; i++) { f->st->read[DM_R_MAP]++; f->fo.read(f->fo.ctx, DM_NOPPN, DM_R_MAP); }
+	*ctr += n;
+}
+/* the whole coarse map (chunk indices, no flag bits) is written sequentially; its pages carry their index and a
+ * sequence number in the OOB area, so the power-on scan finds the last checkpoint */
+static void prop_cr_checkpoint(struct prop *f)
+{
+	u64 i;
+	for (i = 0; i < f->NIU; i++) f->cr_ckpt[i] = f->coarse_map[i] & f->cmask;
+	prop_cr_prog(f, (f->NIU * 4 + 4095) / 4096, &f->cr_ckprog);
+	f->cr_nclog = 0; f->cr_nck++;
+}
+/* the fine logs since the last apply go to the recovery FTPs: one read-modify-write per FTP they touch */
+static void prop_cr_apply(struct prop *f)
+{
+	u64 i, n = 0;
+	if (++f->cr_epoch == 0) { memset(f->cr_ep, 0, sizeof(u32) * f->n_ftp); f->cr_epoch = 1; }
+	for (i = 0; i < f->cr_nflog; i++) {
+		u32 l = f->cr_flog[i].key; u64 g = ((u64)l / f->U) / f->ipf;
+		f->cr_rftp[l] = f->cr_flog[i].val;
+		if (f->cr_ep[g] != f->cr_epoch) { f->cr_ep[g] = f->cr_epoch; n++; }
+	}
+	prop_cr_rd(f, n, &f->cr_ftprd); prop_cr_prog(f, n, &f->cr_ftpwr);
+	f->cr_nflog = 0; f->cr_napply++;
+}
+/* a log buffer goes to NAND as one superpage; at K superpages: checkpoint (coarse) or apply to the FTPs (fine).
+ * full = 0: the capacitor flush at a power loss (no checkpoint / apply) */
+static void prop_cr_cflush(struct prop *f, int full)
+{
+	u64 i;
+	if (f->cr_nc) {
+		for (i = 0; i < f->cr_nc; i++) f->cr_clog[f->cr_nclog + i] = f->cr_cbuf[i];
+		f->cr_nclog += f->cr_nc; f->cr_nc = 0;
+		prop_cr_prog(f, f->cr_sp, &f->cr_lprog);
+	}
+	if (full && f->cr_nclog >= f->cr_logcap) prop_cr_checkpoint(f);
+}
+static void prop_cr_fflush(struct prop *f, int full)
+{
+	u64 i;
+	if (f->cr_nf) {
+		for (i = 0; i < f->cr_nf; i++) f->cr_flog[f->cr_nflog + i] = f->cr_fbuf[i];
+		f->cr_nflog += f->cr_nf; f->cr_nf = 0;
+		prop_cr_prog(f, f->cr_sp, &f->cr_lprog);
+	}
+	if (full && f->cr_nflog >= f->cr_logcap) prop_cr_apply(f);
+}
+static void prop_cr_coarse(struct prop *f, u64 iu)
+{
+	if (!f->cr_k || f->cr_busy) return;   /* callers check cr_k too: no crash-recovery work unless crash_log is set */
+	f->cr_cbuf[f->cr_nc].key = (u32)iu; f->cr_cbuf[f->cr_nc].val = f->coarse_map[iu] & f->cmask;
+	if (++f->cr_nc == f->cr_rec) prop_cr_cflush(f, 1);
+}
+static void prop_cr_fine(struct prop *f, u64 lpn, u32 ppn)
+{
+	if (!f->cr_k || f->cr_busy) return;
+	f->cr_fbuf[f->cr_nf].key = (u32)lpn; f->cr_fbuf[f->cr_nf].val = ppn;
+	if (++f->cr_nf == f->cr_rec) prop_cr_fflush(f, 1);
+}
+/* the mapping of one logical page (fine page, else page of the chunk, else DM_NONE32) */
+static u32 prop_lookup(const struct prop *f, u64 l)
+{
+	u64 iu = l / f->U; u32 cm;
+	if (prop_flag(f, iu)) {
+		if (prop_spl(f, iu)) { if (f->ftp[l] != DM_NONE32) return f->ftp[l]; }
+		else { s64 e = prop_ct_find(f, l); if (e >= 0) return f->ct_ppn[e]; }
+	}
+	cm = prop_cm(f, iu);
+	return cm == DM_NONE32 ? DM_NONE32 : cm + (u32)(l % f->U);
+}
+/* Power loss. The capacitors write both log buffers. The DRAM maps, the GTD and the run-time spill FTPs are lost.
+ * Block metadata (tags, free list, open frontiers, p2l = the LPN in each page's OOB) is kept: it is stored per block in
+ * NAND. Power-on (paper Sec. 3, 2026-11-14): coarse map = last checkpoint + later coarse logs. The run-time spill FTPs
+ * are discarded. The fine map = checkpointed FTPs (cr_rftp) + the later fine logs (left in the log, applied at the next
+ * apply), inserted into the table IU by IU; when the table overflows, entries are evicted to new FTPs as at run time
+ * (prop_spill). Valid counts, spill counters and the fine-page count are recomputed from the maps. Returns 1 if crash_test found a mapping or valid-count mismatch. */
+static int prop_cr_recover(struct prop *f)
+{
+	u64 i, l, nmis = 0, bmis = 0; u32 *pre = NULL, *fm; s32 *pv = NULL; int bad = 0;
+	if (!f->cr_k) return 0;
+	if (f->cr_test) {
+		pre = dm_zalloc(sizeof(u32) * f->L); pv = dm_zalloc(sizeof(s32) * f->NB);
+		if (!pre || !pv) dm_die("proposed: crash_test alloc failed\n");
+		for (l = 0; l < f->L; l++) pre[l] = prop_lookup(f, l);
+		for (i = 0; i < f->NB; i++) pv[i] = f->bvalid[i];
+	}
+	prop_cr_cflush(f, 0); prop_cr_fflush(f, 0);   /* capacitor flush of both log buffers */
+	f->cr_busy = 1;
+	/* power-on scan: checkpoint pages, log superpages, recovery FTPs (one read per page) */
+	prop_cr_rd(f, (f->NIU * 4 + 4095) / 4096 + (f->cr_nclog + f->cr_nflog + f->cr_rec - 1) / f->cr_rec * f->cr_sp, &f->cr_recrd);
+	for (i = 0; i < f->NIU; i++) f->coarse_map[i] = f->cr_ckpt[i];
+	for (i = 0; i < f->cr_nclog; i++) f->coarse_map[f->cr_clog[i].key] = f->cr_clog[i].val;
+	/* fine map = checkpointed FTPs + later fine logs (in log order); the logs stay in the log for the next apply */
+	fm = dm_zalloc(sizeof(u32) * f->L);
+	if (!fm) dm_die("proposed: crash recovery alloc failed\n");
+	memcpy(fm, f->cr_rftp, sizeof(u32) * f->L);
+	for (i = 0; i < f->cr_nflog; i++) fm[f->cr_flog[i].key] = f->cr_flog[i].val;
+	{   /* read every checkpointed FTP that holds an entry */
+		u64 g, n = 0;
+		for (g = 0; g < f->n_ftp; g++) {
+			u64 lo = g * f->ipf * f->U, hi = lo + (u64)f->ipf * f->U;
+			if (hi > f->L) hi = f->L;
+			for (l = lo; l < hi; l++) if (f->cr_rftp[l] != DM_NONE32) { n++; break; }
+		}
+		prop_cr_rd(f, n, &f->cr_recrd);
+	}
+	/* the run-time FTPs and the table are discarded */
+	for (i = 0; i < f->ct_nb * 4; i++) f->ct_lpn[i] = f->ct_ppn[i] = DM_NONE32;
+	for (l = 0; l < f->L; l++) f->ftp[l] = DM_NONE32;
+	memset(f->grp_spilled, 0, sizeof(u32) * f->n_ftp);
+	f->spages = f->fpages = 0;
+	if (f->flast) memset(f->flast, 0, sizeof(u64) * f->NIU);
+	f->ftp_buf = ~0ull; f->rp_last = ~0ull;
+	for (i = 0; i < f->NIU; i++) {   /* insert each IU's entries; a full bucket pair evicts another IU as at run time */
+		u32 k; int any = 0;
+		for (k = 0; k < f->U; k++) if (fm[i * f->U + k] != DM_NONE32) { any = 1; break; }
+		if (!any) continue;
+		f->coarse_map[i] |= PROP_FLAG;
+		for (k = 0; k < f->U; k++) {
+			u64 lpn = i * f->U + k; int tries;
+			if (fm[lpn] == DM_NONE32) continue;
+			for (tries = 0; !prop_ct_room(f, lpn) && !prop_ct_kick(f, lpn); tries++) {
+				u64 v = prop_ct_best(f, lpn, i, f->rp_clean);
+				if (v == ~0ull || tries > 16) dm_die("proposed: crash recovery cannot make room for lpn %llu\n", (unsigned long long)lpn);
+				f->n_evict++; f->cr_revict++;
+				prop_spill(f, v, i);
+			}
+			prop_ct_insert(f, lpn, fm[lpn]);
+			f->fpages++;
+		}
+	}
+	dm_free(fm);
+	for (i = 0; i < f->NB; i++) f->bvalid[i] = 0;
+	for (l = 0; l < f->L; l++) { u32 p = prop_lookup(f, l); if (p != DM_NONE32) f->bvalid[prop_blk(f, p)]++; }
+	f->fepoch++;
+	f->cr_busy = 0; f->cr_nrec++;
+	/* the capacitor flush may have filled a log past its cap without the checkpoint / apply: do it now, so the next
+	 * log superpage still fits in the log arrays (logcap + one superpage of records) */
+	if (f->cr_nclog >= f->cr_logcap) prop_cr_checkpoint(f);
+	if (f->cr_nflog >= f->cr_logcap) prop_cr_apply(f);
+	if (f->cr_test) {
+		for (l = 0; l < f->L; l++) if (prop_lookup(f, l) != pre[l]) {
+			if (!nmis) dm_log("proposed crash_test: lpn %llu maps to %u, was %u\n", (unsigned long long)l, prop_lookup(f, l), pre[l]);
+			nmis++;
+		}
+		for (i = 0; i < f->NB; i++) if (f->bvalid[i] != pv[i]) {
+			if (!bmis) dm_log("proposed crash_test: block %llu valid %d, was %d\n", (unsigned long long)i, f->bvalid[i], pv[i]);
+			bmis++;
+		}
+		dm_log("proposed crash_test: recovery %llu: %llu LPN mismatches, %llu block valid-count mismatches, %llu fine pages, "
+		       "%llu evicted pages, %llu evictions in recovery (checkpoints %llu, fine applies %llu)\n", (unsigned long long)f->cr_nrec,
+		       (unsigned long long)nmis, (unsigned long long)bmis, (unsigned long long)f->fpages, (unsigned long long)f->spages,
+		       (unsigned long long)f->cr_revict, (unsigned long long)f->cr_nck, (unsigned long long)f->cr_napply);
+		bad = nmis || bmis;
+		dm_free(pre); dm_free(pv);
+	}
+	return bad;
+}
+
 /* ------------------------------------------------------------------ interface */
 static int prop_sep(char c) { return c == ' ' || c == ',' || c == '\t'; }
 
@@ -1155,7 +1366,7 @@ static void prop_parse(struct prop *f, const char *p, u64 *fq_blocks)
 	static const char *keys[] = { "U", "fine_quota_blocks", "fine_quota_ppm", "fine_extra", "cgc_vict_cb", "coarse_class",
 				      "fine_policy_cost_cold", "gc_select_cost", "fine_full", "gc_frontier", "adapt", "uni_onefront",
 				      "rec_block", "fine_index_cuckoo2", "map_budget_ppm", "onefront_fix", "pool_cap", "spill", "spill_ipf", "spill_rp", "spill_rp_rate", "spill_rp_clean",
-				      "ct_kick", NULL };
+				      "ct_kick", "dram_ns", "dram_lock", "crash_log", "crash_sp", "crash_test", NULL };
 	while (p && *p) {
 		const char *k, *ke; u64 v = 0; int i;
 		while (*p && prop_sep(*p)) p++;
@@ -1169,7 +1380,7 @@ static void prop_parse(struct prop *f, const char *p, u64 *fq_blocks)
 		if (*p == 'K') { v <<= 10; p++; } else if (*p == 'M') { v <<= 20; p++; } else if (*p == 'G') { v <<= 30; p++; }
 		if (*p && !prop_sep(*p)) dm_die("proposed: bad value for %.*s\n", (int)(ke - k), k);
 		for (i = 0; keys[i]; i++) if ((size_t)(ke - k) == strlen(keys[i]) && !strncmp(k, keys[i], ke - k)) break;
-		if (!keys[i]) dm_die("proposed: unsupported option '%.*s' (supported: fine_quota_blocks fine_quota_ppm fine_extra cgc_vict_cb coarse_class fine_policy_cost_cold gc_select_cost fine_full adapt uni_onefront rec_block fine_index_cuckoo2 map_budget_ppm onefront_fix pool_cap spill spill_ipf spill_rp spill_rp_rate spill_rp_clean ct_kick)\n", (int)(ke - k), k);
+		if (!keys[i]) dm_die("proposed: unsupported option '%.*s' (supported: fine_quota_blocks fine_quota_ppm fine_extra cgc_vict_cb coarse_class fine_policy_cost_cold gc_select_cost fine_full adapt uni_onefront rec_block fine_index_cuckoo2 map_budget_ppm onefront_fix pool_cap spill spill_ipf spill_rp spill_rp_rate spill_rp_clean ct_kick dram_ns dram_lock crash_log crash_sp crash_test)\n", (int)(ke - k), k);
 		switch (i) {
 		case 0: break;                                  /* IU size: taken from dm_geom.U */
 		case 1: *fq_blocks = v; break;
@@ -1202,6 +1413,14 @@ static void prop_parse(struct prop *f, const char *p, u64 *fq_blocks)
 		case 21: f->rp_clean = v != 0; break;
 		case 22: if (v > 65536) dm_die("proposed: ct_kick=%llu too large (<= 65536)\n", (unsigned long long)v);
 			f->ct_kick = (u32)v; break;
+		case 23: if (v > 100000) dm_die("proposed: dram_ns=%llu too large\n", (unsigned long long)v);
+			f->dram_ns = (u32)v; break;
+		case 24: f->dram_lock = v != 0; break;
+		case 25: if (v > 4096) dm_die("proposed: crash_log=%llu too large (<= 4096 log superpages)\n", (unsigned long long)v);
+			f->cr_k = (u32)v; break;
+		case 26: if (v < 1 || v > 1024) dm_die("proposed: crash_sp=%llu unsupported (1..1024 pages per superpage)\n", (unsigned long long)v);
+			f->cr_sp = (u32)v; break;
+		case 27: f->cr_test = v != 0; break;
 		}
 	}
 }
@@ -1330,6 +1549,24 @@ static void *prop_create(const struct dm_geom *g, const struct dm_flash_ops *fo,
 	if (!f->fsp || !f->coarse_map || !f->p2l || !f->btag || !f->bvalid || !f->bseq || !f->freelist || !f->bccls ||
 	    !f->fbirth || !f->bhost) dm_die("proposed: alloc failed\n");
 	for (i = 0; i < f->NIU; i++) f->coarse_map[i] = f->ct_on ? f->cmask : DM_NONE32;
+	if (!f->cr_k && (f->cr_sp || f->cr_test)) dm_die("proposed: crash_sp / crash_test need crash_log=K (K >= 1)\n");
+	if (f->cr_k) {   /* crash recovery: log buffers (DRAM) + simulated NAND images; starts from an empty device */
+		if (!f->ct_on || !f->spill) dm_die("proposed: crash_log needs fine_index_cuckoo2=1 and spill\n");
+		if (!f->cr_sp) f->cr_sp = 128;   /* one page per die: 8 channels x 16 LUNs */
+		f->cr_rec = f->cr_sp * (4096 / sizeof(struct prop_cr));
+		f->cr_logcap = (u64)f->cr_k * f->cr_rec;
+		f->cr_cbuf = dm_zalloc(sizeof(struct prop_cr) * f->cr_rec); f->cr_fbuf = dm_zalloc(sizeof(struct prop_cr) * f->cr_rec);
+		f->cr_clog = dm_zalloc(sizeof(struct prop_cr) * (f->cr_logcap + f->cr_rec));
+		f->cr_flog = dm_zalloc(sizeof(struct prop_cr) * (f->cr_logcap + f->cr_rec));
+		f->cr_ckpt = dm_zalloc(sizeof(u32) * f->NIU); f->cr_rftp = dm_zalloc(sizeof(u32) * f->L);
+		f->cr_ep = dm_zalloc(sizeof(u32) * f->n_ftp);
+		if (!f->cr_cbuf || !f->cr_fbuf || !f->cr_clog || !f->cr_flog || !f->cr_ckpt || !f->cr_rftp || !f->cr_ep)
+			dm_die("proposed: crash_log alloc failed\n");
+		for (i = 0; i < f->NIU; i++) f->cr_ckpt[i] = f->coarse_map[i] & f->cmask;
+		for (i = 0; i < f->L; i++) f->cr_rftp[i] = DM_NONE32;
+		dm_log("proposed: crash_log=%u: log superpage %u pages (%u records), checkpoint / FTP apply every %u log superpages, crash_test=%d\n",
+		       f->cr_k, f->cr_sp, f->cr_rec, f->cr_k, f->cr_test);
+	}
 	for (i = 0; i < np; i++) f->p2l[i] = DM_NONE32;
 	for (i = 0; i < f->NB; i++) f->freelist[i] = (s32)(f->NB - 1 - i);
 	f->nfree = f->NB;
@@ -1357,11 +1594,26 @@ static void prop_destroy(void *c)
 		       (unsigned long long)f->sp_rd[0], (unsigned long long)f->sp_rd[1], (unsigned long long)f->sp_rd[2], (unsigned long long)f->sp_rd[3],
 		       (unsigned long long)f->sp_rd[4], (unsigned long long)f->sp_wr[0], (unsigned long long)f->sp_wr[1], (unsigned long long)f->spages,
 		       (unsigned long long)f->rd_spilled, (unsigned long long)f->rd_ftp);
+	if (f->ct_kick) {   /* (2026-11-11) cuckoo displacement cost: DRAM bucket reads per search, log2 bins [1],[2-3],[4-7],... */
+		u32 q;
+		dm_log("proposed: ct_kick end: limit %u searches %llu found %llu failed %llu moves %llu bucket_reads %llu evict %llu fine_host_new %llu probes %llu dram_ns %u dram_lock %d\n",
+		       f->ct_kick, (unsigned long long)f->kick_n, (unsigned long long)f->kick_ok, (unsigned long long)f->kick_fail,
+		       (unsigned long long)f->kick_moves, (unsigned long long)f->kick_rd, (unsigned long long)f->n_evict, (unsigned long long)f->fine_host_new, (unsigned long long)f->kick_probe, f->dram_ns, f->dram_lock);
+		for (q = 0; q < 16; q++) if (f->kick_rdh[q]) dm_log("proposed: ct_kick hist reads %u-%u: %llu\n", 1u << q, (2u << q) - 1, (unsigned long long)f->kick_rdh[q]);
+	}
 	if (f->spill_rp)
 		dm_log("proposed: spill_rp=%d end: promotions %llu (pages %llu) counted %llu rate_skips %llu ftp_progs %llu ftp_reads %llu credit %lld clean %d evictions %llu dirtied %llu\n",
 		       f->spill_rp, (unsigned long long)f->rp_n, (unsigned long long)f->rp_pages, (unsigned long long)f->rp_wait,
 		       (unsigned long long)f->rp_rate, (unsigned long long)f->rp_wr, (unsigned long long)f->rp_rd, (long long)f->rp_credit,
 		       f->rp_clean, (unsigned long long)f->rp_cevict, (unsigned long long)f->rp_cdirty);
+	if (f->cr_k) {   /* crash recovery (crash_log): report and free only when enabled */
+		dm_log("proposed: crash_log end: log superpage programs %llu checkpoints %llu (programs %llu) fine applies %llu "
+		       "(FTP reads %llu programs %llu) recoveries %llu (scan reads %llu)\n", (unsigned long long)f->cr_lprog,
+		       (unsigned long long)f->cr_nck, (unsigned long long)f->cr_ckprog, (unsigned long long)f->cr_napply,
+		       (unsigned long long)f->cr_ftprd, (unsigned long long)f->cr_ftpwr, (unsigned long long)f->cr_nrec, (unsigned long long)f->cr_recrd);
+		dm_free(f->cr_cbuf); dm_free(f->cr_fbuf); dm_free(f->cr_clog); dm_free(f->cr_flog);
+		dm_free(f->cr_ckpt); dm_free(f->cr_rftp); dm_free(f->cr_ep);
+	}
 	dm_free(f->fsp);
 	dm_free(f->coarse_map); dm_free(f->fine_idx); dm_free(f->p2l); dm_free(f->btag); dm_free(f->bvalid); dm_free(f->bseq);
 	dm_free(f->freelist); dm_free(f->bccls); dm_free(f->fbirth); dm_free(f->bhost); dm_free(f->ct_lpn); dm_free(f->ct_ppn);
@@ -1426,7 +1678,9 @@ static void prop_read(void *c, u64 lpn, u64 n)
 			}
 			if (q != DM_NONE32) { prop_rd(f, q, DM_R_HOST); continue; }
 		} else if (f->ct_on) {   /* flag clear: 1 coarse-entry access; flag set: + one table lookup (<= 2 buckets) */
-			s64 e = fi >= 0 ? prop_ct_find(f, p) : -1;
+			s64 e;
+			if (fi >= 0 && f->dram_lock && f->fo.dram) f->fo.dram(f->fo.ctx, 0, 2);
+			e = fi >= 0 ? prop_ct_find(f, p) : -1;
 			if (e >= 0) { prop_rd(f, f->ct_ppn[e], DM_R_HOST); continue; }
 		} else if (fi >= 0 && (f->fbitmap[fi] & (1u << off))) { prop_rd(f, f->fslot[(u64)fi * f->U + off], DM_R_HOST); continue; }
 		cm = prop_cm(f, iu);
@@ -1464,6 +1718,7 @@ static int prop_verify(void *c)
 	if (!v) return 1;
 	u64 sp_pages = 0, nsp = 0; u32 *gs = NULL;
 	if (f->spill) { gs = dm_zalloc(sizeof(u32) * f->n_ftp); if (!gs) { dm_free(v); return 1; } }
+	if (f->cr_k && f->cr_test && prop_cr_recover(f)) bad = 1;   /* crash_test: cut the power, recover, compare */
 	for (l = 0; l < f->L; l++) {
 		u64 iu = l / f->U; u32 off = (u32)(l % f->U); s32 fi = prop_fi(f, iu); s64 e = -1; int spl = f->ct_on && prop_spl(f, iu);
 		if (spl && fi < 0) { if (!bad) dm_log("proposed verify: spilled bit without the flag on IU %llu\n", (unsigned long long)iu); bad = 1; }
@@ -1529,10 +1784,13 @@ static void prop_report(void *c, char *buf, int len)
 		 (unsigned long long)f->n_wasted, (unsigned long long)f->n_pad, (unsigned long long)ius, (unsigned long long)pages,
 		 f->fine_blocks, f->coarse_blocks, f->nfree);
 	{	/* adapt / cuckoo2 counters (cumulative incl. warmup) */
-		u64 used = 0, e; int o = (int)strlen(buf); char kb[192] = "";
-		if (f->ct_kick)
-			snprintf(kb, sizeof(kb), ", \"ct_kick\": {\"limit\": %u, \"searches\": %llu, \"found\": %llu, \"failed\": %llu, \"moves\": %llu}",
-				 f->ct_kick, (unsigned long long)f->kick_n, (unsigned long long)f->kick_ok, (unsigned long long)f->kick_fail, (unsigned long long)f->kick_moves);
+		u64 used = 0, e; int o = (int)strlen(buf); char kb[640] = "";
+		if (f->ct_kick) {
+			int q, w = snprintf(kb, sizeof(kb), ", \"ct_kick\": {\"limit\": %u, \"searches\": %llu, \"found\": %llu, \"failed\": %llu, \"moves\": %llu, \"bucket_reads\": %llu, \"bucket_reads_log2_hist\": [",
+				 f->ct_kick, (unsigned long long)f->kick_n, (unsigned long long)f->kick_ok, (unsigned long long)f->kick_fail, (unsigned long long)f->kick_moves, (unsigned long long)f->kick_rd);
+			for (q = 0; q < 16 && w < (int)sizeof(kb) - 24; q++) w += snprintf(kb + w, sizeof(kb) - w, "%s%llu", q ? ", " : "", (unsigned long long)f->kick_rdh[q]);
+			if (w < (int)sizeof(kb) - 3) snprintf(kb + w, sizeof(kb) - w, "]}");
+		}
 		if (f->ct_on) for (e = 0; e < f->ct_nb * 4; e++) used += f->ct_lpn[e] != DM_NONE32;
 		if (o > 0 && o < len) buf[--o] = 0;   /* drop the closing brace */
 		snprintf(buf + o, len - o, ", \"fine_host_new\": %llu, \"fine_host_ow\": %llu, "

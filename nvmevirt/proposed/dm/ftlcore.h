@@ -29,6 +29,9 @@ struct dm_flash_ops {
 	void (*prog)(void *ctx, u64 ppn, int src);
 	void (*read)(void *ctx, u64 ppn, int src);
 	void (*erase)(void *ctx, u32 blk);
+	/* (2026-11-11) host-path DRAM time (timing only). mode 0: ns of DRAM work before the next flash op; mode 1: same, and
+	 * the fine-map table stays locked until it ends; mode 2: wait until the table is unlocked. NULL = no DRAM timing. */
+	void (*dram)(void *ctx, u64 ns, int mode);
 };
 
 struct dm_stats {

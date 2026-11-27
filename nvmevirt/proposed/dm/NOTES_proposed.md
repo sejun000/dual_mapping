@@ -534,3 +534,36 @@ map reads 2678616 -> 1606583, eviction spills 78008 -> 35627, pool_cap folds 609
 Without spill/pool_cap (V3_18 rand4k) kicks remove every eviction fold and WAF rises 14.985 -> 19.1718: fine-GC copies
 drop 5.14M -> 2.49M, but fold programs rise 1.15M -> 1.81M and coarse-GC clean copies 9.14M -> 20.13M.
 `make -j16` of nvmev.ko: no new warnings (only "compiler differs").
+
+## 2026-11-13 crash recovery (paper Sec. 3 Crash Recovery), off by default
+Options: `crash_log=K` (0 = off; K log superpages per coarse checkpoint / per fine apply), `crash_sp=N` (pages per
+superpage, default 128 = 8 ch x 16 LUNs), `crash_test=1` (prop_verify cuts the power, recovers, compares).
+Needs fine_index_cuckoo2=1 and spill. Coarse-map changes (prop_cm_set) and fine-map changes (prop_fine_write,
+prop_slot_set, prop_fine_release) are logged as 8 B records in two superpage-sized DRAM buffers (capacitor-protected),
+each written to NAND when full (crash_sp map programs). After K coarse log superpages the whole coarse map is
+checkpointed sequentially (NIU x 4 B, chunk indices only); after K fine log superpages the fine logs are applied to
+recovery FTPs (separate from the run-time spill FTPs; one FTP read + program per FTP touched). Recovery: coarse map =
+checkpoint + coarse logs; remaining fine logs applied to the recovery FTPs, which become the spill FTPs (old ones
+discarded), every IU with fine pages comes back spilled; valid counts, spill counters and fpages recomputed. Block
+metadata (tags, free list, frontiers, p2l/OOB) is kept as per-block NAND state. Cuckoo moves, spill and unspill change
+no mapping and are not logged.
+Checked (harness, skew 8G, DUET V3 params): crash_log=0 bit-identical to the previous build (WAF 4.5811, prog
+17344347, erases 2832); crash_log=2 crash_sp=8 crash_test=1: two recoveries, 0 LPN and 0 valid-count mismatches,
+verify ok after each. Source before the change: ftl_proposed.c.pre_crashlog. Kernel module builds (6.8.0-149).
+
+### 2026-11-14 crash recovery only on crash_log
+Every crash-recovery path runs only with crash_log=K >= 1: callers check cr_k, prop_cr_coarse / prop_cr_fine and
+prop_cr_recover also return at once when cr_k = 0, destroy() reports and frees the crash buffers only when enabled,
+and crash_sp / crash_test without crash_log is a fatal option error. Rechecked (harness, skew 8G, DUET params):
+off = bit-identical to the pre-crashlog build (WAF 4.5811, prog 17344347, erases 2832, same JSON); crash_log=2
+crash_sp=8 crash_test=1 = same numbers as before (WAF 4.6433), two recoveries with 0 LPN / 0 valid-count mismatches.
+Kernel module (nvmev.ko) and harness rebuilt.
+
+### 2026-11-14 recovery rebuilds the fine map into the table (paper: checkpointed FTPs)
+Power-on now discards the run-time spill FTPs and the table, rebuilds the fine map from the checkpointed FTPs
+(cr_rftp) + the later fine logs (kept in the log for the next apply), and inserts it IU by IU; a full bucket pair
+evicts another IU with prop_spill as at run time (counter cr_revict). After recovery a log past its cap is
+checkpointed / applied at once (the capacitor flush may leave it there). Checked (harness skew 8G): off bit-identical
+to the pre-crashlog build; DUET params crash_log=2/1: 0 mismatches, no evictions needed (14K-17K fine pages fit);
+map_budget_ppm=70000 (6840-entry table): 291 and 879 evictions during recovery, 0 LPN / 0 valid-count mismatches,
+verify ok.
